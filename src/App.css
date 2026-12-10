@@ -562,6 +562,19 @@ kbd {
   color: #b14761;
 }
 
+.delete-all-button {
+  color: #b65f58;
+}
+
+.delete-all-button:hover {
+  color: #963f39;
+}
+
+.delete-all-button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
 .task-list {
   padding: 0 18px;
 }
@@ -1597,5 +1610,142 @@ kbd {
 
   .task-row {
     min-height: 51px;
+  }
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.install-button {
+  min-height: 30px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #4b6c52;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 650;
+  border: 1px solid #dce6d9;
+  border-radius: 6px;
+  background: #f7faf5;
+  cursor: pointer;
+  transition: background .16s, border-color .16s;
+}
+
+.install-button:hover {
+  border-color: #b9cbb7;
+  background: #edf4eb;
+}
+
+.install-overlay {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  padding: 20px;
+  display: grid;
+  place-items: center;
+  background: #20291f70;
+  backdrop-filter: blur(3px);
+}
+
+.install-dialog {
+  position: relative;
+  width: min(100%, 360px);
+  padding: 30px 26px 24px;
+  box-sizing: border-box;
+  border: 1px solid #e4e9e2;
+  border-radius: 14px;
+  background: #fcfdf9;
+  box-shadow: 0 18px 55px #1e2c2040;
+}
+
+.install-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  color: #7d877f;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.install-close:hover {
+  color: #405d45;
+  background: #edf3eb;
+}
+
+.install-dialog-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  color: #54745b;
+  border-radius: 11px;
+  background: #eaf1e9;
+}
+
+.install-eyebrow {
+  margin: 20px 0 6px;
+  color: #708a70;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 1px;
+}
+
+.install-dialog h2 {
+  margin: 0;
+  color: #2f3c33;
+  font-size: 20px;
+  letter-spacing: -.5px;
+}
+
+.install-instructions {
+  margin: 10px 0 20px;
+  color: #747f75;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.install-done {
+  min-height: 35px;
+  padding: 0 14px;
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  border: 0;
+  border-radius: 6px;
+  background: #54745b;
+  cursor: pointer;
+}
+
+.install-done:hover {
+  background: #42644a;
+}
+
+@media (max-width: 620px) {
+  .topbar-actions {
+    gap: 8px;
+  }
+
+  .install-button {
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    padding: 0;
+  }
+
+  .install-button span {
+    display: none;
   }
 }

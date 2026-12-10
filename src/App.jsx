@@ -31,6 +31,7 @@ function Icon({ name, size = 18 }) {
     search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
     plus: <path d="M12 5v14M5 12h14" />,
     close: <path d="m18 6-12 12M6 6l12 12" />,
+    install: <><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></>,
     trash: <><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6" /><path d="M10 11v5m4-5v5" /></>,
     sparkle: <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z" /><path d="m19 14 1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14Z" /></>,
     arrow: <><path d="M7 17 17 7M7 7h10v10" /></>,
@@ -63,14 +64,33 @@ function formatDueDate(date) {
   return due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
+function getInstallInstructions() {
+  const isAppleMobile = /iphone|ipad|ipod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+  if (isAppleMobile) {
+    return 'In Safari, tap Share, scroll down, then choose Add to Home Screen.'
+  }
+  if (/android/i.test(navigator.userAgent)) {
+    return 'Open this page in Chrome, tap the menu (⋮), then choose Install app or Add to Home screen.'
+  }
+  return 'Open your browser menu and choose Install app or Add to Home screen. Installation is available when this site is served over HTTPS.'
+}
+
 function App() {
   const [tasks, setTasks] = useState([])
   const [tasksLoading, setTasksLoading] = useState(Boolean(supabase))
+  const [installPrompt, setInstallPrompt] = useState(null)
+  const [isInstalled, setIsInstalled] = useState(() => (
+    window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
+  ))
+  const [showInstallHelp, setShowInstallHelp] = useState(false)
   const [activeView, setActiveView] = useState('All tasks')
   const [activeCategory, setActiveCategory] = useState(null)
   const [search, setSearch] = useState('')
   const [isAdding, setIsAdding] = useState(false)
   const [isSavingTasks, setIsSavingTasks] = useState(false)
+  const [isDeletingAll, setIsDeletingAll] = useState(false)
   const [appError, setAppError] = useState('')
   const [newTask, setNewTask] = useState({
     title: '',
@@ -78,6 +98,37 @@ function App() {
     priority: 'Medium',
     dueDate: todayString(),
   })
+
+  useEffect(() => {
+    function handleBeforeInstallPrompt(event) {
+      event.preventDefault()
+      setInstallPrompt(event)
+    }
+
+    function handleAppInstalled() {
+      setIsInstalled(true)
+      setInstallPrompt(null)
+      setShowInstallHelp(false)
+    }
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+    window.addEventListener('appinstalled', handleAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+      window.removeEventListener('appinstalled', handleAppInstalled)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!showInstallHelp) return undefined
+
+    function handleEscape(event) {
+      if (event.key === 'Escape') setShowInstallHelp(false)
+    }
+
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [showInstallHelp])
 
   useEffect(() => {
     if (!supabase) return undefined
@@ -148,6 +199,24 @@ function App() {
   function selectView(view) {
     setActiveView(view)
     setActiveCategory(null)
+  }
+
+  async function handleInstallClick() {
+    if (!installPrompt) {
+      setShowInstallHelp(true)
+      return
+    }
+
+    try {
+      await installPrompt.prompt()
+      const { outcome } = await installPrompt.userChoice
+      if (outcome === 'accepted') setIsInstalled(true)
+      setInstallPrompt(null)
+    } catch (error) {
+      console.error('Could not show the app install prompt:', error)
+      setInstallPrompt(null)
+      setShowInstallHelp(true)
+    }
   }
 
   async function addTask(event) {
@@ -231,6 +300,33 @@ function App() {
     }
     setTasks((current) => current.filter((task) => !task.completed))
     setAppError('')
+  }
+
+  async function deleteAllTasks() {
+    if (!supabase || !tasks.length || isDeletingAll) return
+    if (!window.confirm(`Delete all ${tasks.length} tasks? This cannot be undone.`)) return
+
+    setIsDeletingAll(true)
+    try {
+      const { error } = await supabase
+        .from('tasks')
+        .delete()
+        .not('id', 'is', null)
+
+      if (error) {
+        console.error('Could not delete all Supabase tasks:', error)
+        setAppError('Could not delete all tasks. Please try again.')
+        return
+      }
+
+      setTasks([])
+      setAppError('')
+    } catch (error) {
+      console.error('Could not delete all Supabase tasks:', error)
+      setAppError('Could not delete all tasks. Please try again.')
+    } finally {
+      setIsDeletingAll(false)
+    }
   }
 
   if (!supabase) {
@@ -332,7 +428,21 @@ function App() {
       <main className="main-content">
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{heading}</strong></div>
-          <div className="topbar-date"><span className="status-dot" /> Synced with Supabase</div>
+          <div className="topbar-actions">
+            <div className="topbar-date"><span className="status-dot" /> Synced with Supabase</div>
+            {!isInstalled && (
+              <button
+                className="install-button"
+                type="button"
+                onClick={handleInstallClick}
+                aria-label="Install Daylist on your device"
+                title="Install Daylist"
+              >
+                <Icon name="install" size={16} />
+                <span>Install</span>
+              </button>
+            )}
+          </div>
         </header>
 
         <section className="content-area">
@@ -391,6 +501,16 @@ function App() {
                     <Icon name="trash" size={15} /> Clear completed
                   </button>
                 )}
+                {activeView === 'All tasks' && !activeCategory && tasks.length > 0 && (
+                  <button
+                    className="text-button delete-all-button"
+                    type="button"
+                    onClick={deleteAllTasks}
+                    disabled={isDeletingAll}
+                  >
+                    <Icon name="trash" size={15} /> {isDeletingAll ? 'Deleting…' : 'Delete all'}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -441,6 +561,22 @@ function App() {
           {appError && <p className="storage-error" role="alert">{appError}</p>}
         </section>
       </main>
+      {showInstallHelp && (
+        <div className="install-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setShowInstallHelp(false)
+        }}>
+          <section className="install-dialog" role="dialog" aria-modal="true" aria-labelledby="install-title">
+            <button className="install-close" type="button" onClick={() => setShowInstallHelp(false)} aria-label="Close install instructions">
+              <Icon name="close" size={18} />
+            </button>
+            <span className="install-dialog-icon"><Icon name="install" size={23} /></span>
+            <p className="install-eyebrow">INSTALL DAYLIST</p>
+            <h2 id="install-title">Add it to your home screen</h2>
+            <p className="install-instructions">{getInstallInstructions()}</p>
+            <button className="install-done" type="button" onClick={() => setShowInstallHelp(false)}>Got it</button>
+          </section>
+        </div>
+      )}
     </div>
   )
 }
