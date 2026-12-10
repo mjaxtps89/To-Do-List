@@ -1,9 +1,8 @@
-const CACHE_NAME = 'stellas-todo-v4'
+const CACHE_NAME = 'stellas-todo-v5'
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
   '/stella-girl.svg',
-  '/app-icon.svg',
   '/app-icon.svg',
   '/app-icon-192.png',
   '/app-icon-512.png',
