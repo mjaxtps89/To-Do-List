@@ -9,7 +9,7 @@ Deploy the app to Vercel (or another HTTPS host) and open its URL on your phone:
 - **Android:** In Chrome, tap the **Install** button in the app header, or open the browser menu and tap **Install app**.
 - **iPhone/iPad:** In Safari, tap **Share** → **Add to Home Screen**.
 
-This installs the website as a PWA; it does not download an APK from an app store. If the install option is missing, open the deployed HTTPS site directly in Chrome or Safari (not an in-app browser) and use the browser menu/share steps above.
+This installs the website as a PWA; it does not download an APK from an app store. The local development server (`localhost` or `127.0.0.1`) is not the phone install link, and a computer's localhost address cannot be opened from a phone. Deploy the production app to an HTTPS host, then open that deployed HTTPS URL directly in Chrome or Safari (not an in-app browser) and use the browser menu/share steps above.
 
 The installed app needs an internet connection to sync tasks with Supabase.
 The app shell is cached for opening the interface offline, but tasks are not stored offline.
@@ -46,7 +46,7 @@ Open Graph and Twitter metadata use the app icon for link previews.
 
 ## Background task alarms
 
-Background alarms use Web Push through the Vercel API and Supabase's `pg_cron`/`pg_net`. They can show a notification while an Android phone is locked, as long as it is powered on and online. They cannot ring while the phone is powered off. Android controls notification sound, Do Not Disturb, and battery restrictions; this app cannot override those settings.
+With browser notification permission, alarms can show a notification while Daylist is open. Receiving alarms while the app is closed or the phone is locked additionally requires the Web Push and Supabase scheduler setup below. The phone must be powered on and online; Android controls notification sound, Do Not Disturb, and battery restrictions, which this app cannot override.
 
 To configure push delivery:
 

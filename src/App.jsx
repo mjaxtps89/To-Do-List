@@ -109,6 +109,25 @@ function playReminderSound() {
   })
 }
 
+async function showTaskReminder(task) {
+  const options = {
+    body: task.title,
+    tag: `task-reminder-${task.id}`,
+    icon: '/app-icon-192.png',
+    badge: '/app-icon-192.png',
+    data: { url: '/' },
+  }
+  const registration = 'serviceWorker' in navigator
+    ? await navigator.serviceWorker.getRegistration()
+    : null
+
+  if (registration?.showNotification) {
+    await registration.showNotification('Task reminder', options)
+  } else {
+    new Notification('Task reminder', options)
+  }
+}
+
 function todayString() {
   const date = new Date()
   const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
@@ -208,6 +227,15 @@ function formatDueTime(time) {
 function getInstallInstructions() {
   const isAppleMobile = /iphone|ipad|ipod/i.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const isLocalAddress = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+
+  if (!window.isSecureContext) {
+    return 'This address is not secure for app installation. Deploy the app to an HTTPS website, then open that HTTPS link on your phone. A computer’s localhost or 127.0.0.1 address only works on that computer; a phone needs the deployed website address.'
+  }
+
+  if (import.meta.env.DEV && isLocalAddress) {
+    return 'This is the local development version, which is not configured for phone installation. Deploy the production app to an HTTPS website, then open that HTTPS link on your phone.'
+  }
 
   if (isAppleMobile) {
     return 'In Safari, tap Share, scroll down, then choose Add to Home Screen.'
@@ -364,6 +392,12 @@ function App() {
         } catch (error) {
           console.error('Could not play task reminder sound:', error)
         }
+        try {
+          await showTaskReminder(task)
+        } catch (error) {
+          console.error('Could not show task reminder notification:', error)
+          setAppError('Could not show a task reminder. Check notification permission in your browser settings.')
+        }
       }
 
       timer.id = window.setTimeout(showReminder, Math.min(dueAt - Date.now(), 2 ** 31 - 1))
@@ -458,11 +492,16 @@ function App() {
         setAppError('Allow notifications in your browser to use task alarms.')
         return
       }
-      await ensurePushSubscription()
-      setAppError('')
       setNewTask((current) => ({ ...current, alarmEnabled: true }))
+      setAppError('')
+      try {
+        await ensurePushSubscription()
+      } catch (error) {
+        console.error('Could not register background notifications:', error)
+        setAppError(`Alarm enabled while the app is open. Background notifications are unavailable: ${error.message}`)
+      }
     } catch (error) {
-      console.error('Could not enable background notifications:', error)
+      console.error('Could not enable task notifications:', error)
       setAppError(error.message || 'Could not enable notifications. Check your browser settings and try again.')
     }
   }
@@ -500,13 +539,15 @@ function App() {
       .filter(Boolean)
     if (!titles.length || !supabase || isSavingTasks) return
 
+    let pushRegistrationError = null
+    let pushRegistered = false
     if (newTask.alarmEnabled) {
       try {
         await ensurePushSubscription()
+        pushRegistered = true
       } catch (error) {
         console.error('Could not register this device for task alarms:', error)
-        setAppError(error.message || 'Could not register this device for task alarms.')
-        return
+        pushRegistrationError = error
       }
     }
 
@@ -518,7 +559,7 @@ function App() {
         due_date: newTask.dueDate || null,
         due_time: newTask.dueTime || null,
         due_timezone: newTask.alarmEnabled ? Intl.DateTimeFormat().resolvedOptions().timeZone : null,
-        reminder_device_id: newTask.alarmEnabled ? getDeviceId() : null,
+        reminder_device_id: newTask.alarmEnabled && pushRegistered ? getDeviceId() : null,
         reminder_sent_at: null,
         alarm_enabled: newTask.alarmEnabled,
       }
@@ -544,7 +585,9 @@ function App() {
       } else {
         setTasks((current) => [...data.map(mapTask), ...current])
       }
-      setAppError('')
+      setAppError(pushRegistrationError
+        ? `Task saved. Its alarm will notify while the app is open. Background notifications are unavailable: ${pushRegistrationError.message}`
+        : '')
       closeTaskForm()
       setNewTask({
         title: '',
@@ -838,7 +881,7 @@ function App() {
             {isAdding && (
               <form className="add-task-form" onSubmit={addTask}>
                 <div className="add-form-title"><span className="add-form-plus"><Icon name={isEditingTask ? 'edit' : 'plus'} size={17} /></span><textarea autoFocus aria-label={isEditingTask ? 'Task name' : 'Task names, one per line'} aria-describedby="add-task-hint" placeholder="What needs to get done?" rows={isEditingTask ? 1 : 3} value={newTask.title} onChange={(event) => setNewTask({ ...newTask, title: event.target.value })} /></div>
-                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} Push notifications can arrive while the screen is locked. The app must be deployed and push setup completed.</p>
+                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} Alarms notify while the app is open. Background notifications require push setup; see the README.</p>
                 <div className="add-form-options">
                   <label><span className="sr-only">Category</span><select value={newTask.category} onChange={(event) => setNewTask({ ...newTask, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
                   <label><span className="sr-only">Priority</span><select value={newTask.priority} onChange={(event) => setNewTask({ ...newTask, priority: event.target.value })}>{priorities.map((priority) => <option key={priority}>{priority}</option>)}</select></label>
