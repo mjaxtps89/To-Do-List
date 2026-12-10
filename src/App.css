@@ -1471,6 +1471,78 @@ kbd {
   border-color: #edf0ea;
 }
 
+.task-due {
+  gap: 5px;
+}
+
+.task-due > span {
+  white-space: nowrap;
+}
+
+.task-alarm-label {
+  color: #54745b;
+  font-weight: 600;
+}
+
+.edit-task,
+.delete-task {
+  width: 25px;
+  height: 25px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  color: #99a398;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.task-row:hover .edit-task,
+.edit-task:focus-visible,
+.task-row:hover .delete-task,
+.delete-task:focus-visible {
+  opacity: 1;
+}
+
+.edit-task:hover {
+  color: #42644a;
+  background: #edf3eb;
+}
+
+.due-time-input input {
+  width: 100px;
+}
+
+.alarm-toggle {
+  min-height: 27px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #64836a;
+  font-size: 9px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.alarm-toggle input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: #54745b;
+}
+
+.alarm-toggle.is-disabled {
+  color: #aaa;
+  cursor: not-allowed;
+}
+
+.alarm-toggle input:disabled {
+  cursor: not-allowed;
+}
+
 .task-check {
   width: 17px;
   height: 17px;
@@ -1566,8 +1638,21 @@ kbd {
 }
 
 .add-form-options select,
-.due-input input {
+.due-input input,
+.due-time-input input {
   border-color: #e2e8df;
+}
+
+@media (max-width: 620px) {
+  .edit-task,
+  .delete-task {
+    opacity: 1;
+  }
+
+  .task-due {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
 }
 
 .page-footer,
@@ -1739,13 +1824,626 @@ kbd {
   }
 
   .install-button {
+    height: 30px;
+    padding: 0 8px;
+  }
+
+  .install-button span {
+    display: inline;
+  }
+}
+
+html[data-theme="blue"] body {
+  color: #304158;
+  background: #f1f5fb;
+}
+
+html[data-theme="pink"] body {
+  color: #503a45;
+  background: #fbf2f6;
+}
+
+.app-shell {
+  --page: #f1f5fb;
+  --surface: #fbfdff;
+  --surface-soft: #f6f9fd;
+  --line: #e1e9f4;
+  --line-soft: #eaf0f7;
+  --ink: #304158;
+  --muted: #7e8da1;
+  --faint: #98a6b8;
+  --accent: #6486b2;
+  --accent-strong: #52749f;
+  --accent-soft: #eaf1f9;
+  --accent-tint: #f0f5fb;
+  --accent-border: #d5e2f1;
+  --accent-track: #e4ebf4;
+  --accent-start: #a2b8d5;
+  --accent-end: #6486b2;
+  --hover-ink: #425f82;
+  --hover-surface: #f0f5fb;
+  --category-personal: #7896bd;
+  --category-work: #70a6ac;
+  --category-study: #c99c62;
+  --priority-high: #bd7467;
+  --priority-low: #6f917b;
+  color: var(--ink);
+  background: var(--page);
+  transition: color .28s ease, background-color .28s ease;
+}
+
+.app-shell[data-theme="pink"] {
+  --page: #fbf2f6;
+  --surface: #fffafd;
+  --surface-soft: #fff7fa;
+  --line: #f0dfe7;
+  --line-soft: #f6e8ee;
+  --ink: #503a45;
+  --muted: #967c88;
+  --faint: #ad97a1;
+  --accent: #bb6f8e;
+  --accent-strong: #a95779;
+  --accent-soft: #f9eaf0;
+  --accent-tint: #fdf2f6;
+  --accent-border: #efd7e2;
+  --accent-track: #f2e3e9;
+  --accent-start: #e2a8bc;
+  --accent-end: #bb6f8e;
+  --hover-ink: #8c4c68;
+  --hover-surface: #fbecf2;
+  --category-personal: #bb7893;
+  --category-work: #77a6a0;
+  --category-study: #c99c62;
+  --priority-high: #bd686d;
+  --priority-low: #729482;
+}
+
+.app-shell .sidebar,
+.app-shell .topbar,
+.app-shell .summary-card,
+.app-shell .task-panel {
+  background-color: var(--surface);
+  border-color: var(--line);
+  transition: background-color .28s ease, border-color .28s ease, box-shadow .28s ease;
+}
+
+.app-shell .brand,
+.app-shell .setup-brand {
+  color: var(--ink);
+}
+
+.app-shell .brand-mark {
+  background: linear-gradient(145deg, var(--accent-start), var(--accent-strong));
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--accent) 22%, transparent);
+  transition: background .28s ease, box-shadow .28s ease;
+}
+
+.app-shell .brand-period {
+  color: var(--accent);
+}
+
+.app-shell .sidebar-add,
+.app-shell .primary-button,
+.app-shell .save-button,
+.app-shell .install-done {
+  background: var(--accent-strong);
+  transition: background .22s ease, transform .22s ease, box-shadow .28s ease;
+}
+
+.app-shell .sidebar-add:hover,
+.app-shell .primary-button:hover,
+.app-shell .save-button:hover:not(:disabled),
+.app-shell .install-done:hover {
+  background: var(--hover-ink);
+}
+
+.app-shell .sidebar-label {
+  color: var(--faint);
+}
+
+.app-shell .nav-item,
+.app-shell .category-item {
+  color: var(--muted);
+}
+
+.app-shell .nav-item:hover,
+.app-shell .category-item:hover {
+  color: var(--hover-ink);
+  background: var(--hover-surface);
+}
+
+.app-shell .nav-item.is-active,
+.app-shell .category-item.is-active {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.app-shell .nav-item.is-active .nav-count,
+.app-shell .category-item.is-active .nav-count,
+.app-shell .task-total,
+.app-shell .progress-card-top strong,
+.app-shell .progress-icon,
+.app-shell .add-form-plus,
+.app-shell .task-alarm-label,
+.app-shell .install-dialog-icon,
+.app-shell .install-eyebrow {
+  color: var(--accent-strong);
+}
+
+.app-shell .dot-personal {
+  background: var(--category-personal);
+}
+
+.app-shell .dot-work {
+  background: var(--category-work);
+}
+
+.app-shell .dot-study {
+  background: var(--category-study);
+}
+
+.app-shell .progress-card {
+  border-color: var(--line);
+  background: var(--surface-soft);
+}
+
+.app-shell .progress-card-top,
+.app-shell .progress-card-top strong,
+.app-shell .progress-icon,
+.app-shell .profile-copy strong,
+.app-shell .summary-copy strong,
+.app-shell .task-panel-title h2,
+.app-shell .task-name,
+.app-shell .empty-state h3,
+.app-shell .install-dialog h2 {
+  color: var(--ink);
+}
+
+.app-shell .progress-card p,
+.app-shell .profile-copy span,
+.app-shell .topbar-date,
+.app-shell .breadcrumb,
+.app-shell .summary-copy > span,
+.app-shell .page-subtitle,
+.app-shell .task-meta,
+.app-shell .task-due,
+.app-shell .page-footer,
+.app-shell .page-footer span:first-child,
+.app-shell .empty-state p,
+.app-shell .install-instructions {
+  color: var(--muted);
+}
+
+.app-shell .progress-track,
+.app-shell .summary-progress {
+  background: var(--accent-track);
+}
+
+.app-shell .progress-track span,
+.app-shell .summary-progress span {
+  background: linear-gradient(90deg, var(--accent-start), var(--accent-end));
+}
+
+.app-shell .profile {
+  border-color: var(--line);
+}
+
+.app-shell .profile .avatar {
+  background: linear-gradient(145deg, var(--accent-start), var(--accent-strong));
+}
+
+.app-shell .breadcrumb strong {
+  color: var(--ink);
+}
+
+.app-shell .status-dot {
+  background: #78a99a;
+}
+
+.app-shell .date-eyebrow {
+  color: var(--accent-strong);
+}
+
+.app-shell .page-heading h1 {
+  color: var(--ink);
+}
+
+.app-shell .summary-icon-purple,
+.app-shell .task-total,
+.app-shell .empty-sun,
+.app-shell .install-dialog-icon {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.app-shell .summary-icon-green {
+  color: #668f7a;
+  background: #edf4ef;
+}
+
+.app-shell .summary-copy strong small {
+  color: var(--muted);
+}
+
+.app-shell .task-panel {
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.app-shell .task-panel-header,
+.app-shell .task-row {
+  border-color: var(--line-soft);
+}
+
+.app-shell .search-field {
+  color: var(--muted);
+  border-color: var(--line);
+  background: var(--surface);
+  transition: border-color .22s ease, box-shadow .22s ease, background-color .28s ease;
+}
+
+.app-shell .search-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.app-shell .search-field input,
+.app-shell .add-form-title > textarea {
+  color: var(--ink);
+}
+
+.app-shell .search-field input::placeholder,
+.app-shell .add-form-title > textarea::placeholder {
+  color: var(--faint);
+}
+
+.app-shell .search-field kbd {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.app-shell .task-check {
+  border-color: color-mix(in srgb, var(--accent) 42%, white);
+}
+
+.app-shell .task-check:hover {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.app-shell .task-completed .task-check {
+  border-color: #78a084;
+  background: #78a084;
+}
+
+.app-shell .task-completed .task-name {
+  color: var(--faint);
+}
+
+.app-shell .priority-high {
+  color: var(--priority-high);
+}
+
+.app-shell .priority-low {
+  color: var(--priority-low);
+}
+
+.app-shell .task-due.is-overdue {
+  color: #c56f6d;
+}
+
+.app-shell .edit-task,
+.app-shell .delete-task {
+  color: var(--faint);
+}
+
+.app-shell .edit-task:hover {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.app-shell .delete-task:hover {
+  color: #b65f68;
+  background: #faedf0;
+}
+
+.app-shell .empty-note {
+  border-color: var(--accent-border);
+  background: var(--surface);
+  box-shadow: 0 5px 12px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.app-shell .empty-note span {
+  background: var(--line-soft);
+}
+
+.app-shell .empty-note span:first-child {
+  background: var(--accent-border);
+}
+
+.app-shell .empty-check {
+  background: #78a084;
+}
+
+.app-shell .empty-add-button,
+.app-shell .install-button {
+  color: var(--accent-strong);
+  border-color: var(--accent-border);
+  background: var(--surface-soft);
+}
+
+.app-shell .empty-add-button:hover,
+.app-shell .install-button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.app-shell .add-task-form {
+  border-color: var(--accent-border);
+  background: var(--surface-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.app-shell .add-form-options select,
+.app-shell .due-input input,
+.app-shell .due-time-input input {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.app-shell .alarm-toggle {
+  color: var(--accent-strong);
+}
+
+.app-shell .alarm-toggle input {
+  accent-color: var(--accent-strong);
+}
+
+.app-shell .cancel-button {
+  color: var(--muted);
+}
+
+.app-shell .text-button {
+  color: var(--accent-strong);
+}
+
+.app-shell .text-button:hover {
+  color: var(--hover-ink);
+}
+
+.app-shell .setup-page {
+  background:
+    radial-gradient(ellipse at 50% 30%, var(--accent-soft) 0, transparent 48%),
+    var(--page);
+}
+
+.app-shell .setup-card {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: 0 16px 50px color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.app-shell .setup-card h1 {
+  color: var(--ink);
+}
+
+.app-shell .setup-card > p,
+.app-shell .setup-loading p {
+  color: var(--muted);
+}
+
+.app-shell .setup-card > p code {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.app-shell .install-dialog {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: 0 18px 55px color-mix(in srgb, var(--ink) 24%, transparent);
+}
+
+.app-shell .install-close {
+  color: var(--muted);
+}
+
+.app-shell .install-close:hover {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.app-shell .install-instructions {
+  color: var(--muted);
+}
+
+.app-shell .theme-toggle {
+  min-height: 30px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 650;
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  cursor: pointer;
+  transition: color .24s ease, border-color .24s ease, background-color .24s ease, transform .24s ease;
+}
+
+.app-shell .theme-toggle:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+.app-shell .theme-toggle svg {
+  animation: theme-icon-in .32s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+@keyframes theme-icon-in {
+  from {
+    opacity: .35;
+    transform: rotate(-35deg) scale(.7);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0) scale(1);
+  }
+}
+
+@keyframes theme-toggle-glow {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 18px transparent;
+  }
+}
+
+.app-shell .brand-mark,
+.app-shell .sidebar-add,
+.app-shell .primary-button,
+.app-shell .summary-card,
+.app-shell .task-panel,
+.app-shell .task-panel-header,
+.app-shell .task-row,
+.app-shell .progress-card,
+.app-shell .topbar,
+.app-shell .sidebar {
+  transition-property: color, background-color, border-color, box-shadow;
+  transition-duration: .28s;
+  transition-timing-function: ease;
+}
+
+@media (max-width: 620px) {
+  .app-shell .theme-toggle {
     width: 30px;
     min-width: 30px;
     height: 30px;
     padding: 0;
   }
 
-  .install-button span {
+  .app-shell .theme-toggle span {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .girl-logo,
+  .app-shell,
+  .app-shell *,
+  .app-shell *::before,
+  .app-shell *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+.app-shell .brand {
+  gap: 9px;
+  font-size: 15px;
+  letter-spacing: -.45px;
+  white-space: nowrap;
+}
+
+.app-shell .brand-mark,
+.setup-brand .brand-mark {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  overflow: visible;
+  border-radius: 12px;
+}
+
+.girl-logo {
+  --girl-background: #dce9f7;
+  --girl-halo: #eff5fb;
+  --girl-shirt: #7898bd;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: girl-float 3.4s ease-in-out infinite;
+  transform-origin: 50% 70%;
+}
+
+.app-shell[data-theme="pink"] .girl-logo,
+html[data-theme="pink"] .setup-page .girl-logo {
+  --girl-background: #f5dfe9;
+  --girl-halo: #fff3f7;
+  --girl-shirt: #c27694;
+}
+
+.girl-bangs {
+  transform-box: fill-box;
+  transform-origin: 40% 15%;
+  animation: girl-hair-sway 4.8s ease-in-out infinite;
+}
+
+.girl-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: girl-blink 4.6s ease-in-out infinite;
+}
+
+.girl-sparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: girl-twinkle 2.2s ease-in-out infinite;
+}
+
+@keyframes girl-float {
+  0%, 100% {
+    transform: translateY(0) rotate(0);
+  }
+  50% {
+    transform: translateY(-2px) rotate(1deg);
+  }
+}
+
+@keyframes girl-hair-sway {
+  0%, 100% {
+    transform: rotate(0);
+  }
+  50% {
+    transform: rotate(1.5deg);
+  }
+}
+
+@keyframes girl-blink {
+  0%, 43%, 47%, 100% {
+    transform: scaleY(1);
+  }
+  45% {
+    transform: scaleY(.12);
+  }
+}
+
+@keyframes girl-twinkle {
+  0%, 100% {
+    opacity: .4;
+    transform: scale(.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+}
+
+.setup-brand {
+  align-items: center;
+  font-size: 16px;
+  letter-spacing: -.4px;
+}
+
+@media (max-width: 620px) {
+  .app-shell .brand {
+    margin-bottom: 24px;
   }
 }

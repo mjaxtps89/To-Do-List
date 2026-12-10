@@ -1,25 +1,43 @@
 {
   "id": "/",
-  "name": "Daylist — To-do list",
-  "short_name": "Daylist",
-  "description": "A simple shared to-do list for your day.",
+  "name": "Stella's To-Do-Lists",
+  "short_name": "Stella's Tasks",
+  "description": "Stella's To-Do-Lists — a simple shared to-do list for your day.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#f5f6f2",
-  "theme_color": "#54745b",
+  "theme_color": "#6384b0",
   "icons": [
     {
-      "src": "/app-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     },
     {
       "src": "/apple-touch-icon.png",
       "sizes": "180x180",
       "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/stella-girl.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "any"
     }
   ]

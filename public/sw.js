@@ -1,5 +1,17 @@
-const CACHE_NAME = 'daylist-v1'
-const APP_SHELL = ['/', '/manifest.webmanifest', '/app-icon.svg']
+const CACHE_NAME = 'stellas-todo-v4'
+const APP_SHELL = [
+  '/',
+  '/manifest.webmanifest',
+  '/stella-girl.svg',
+  '/app-icon.svg',
+  '/app-icon.svg',
+  '/app-icon-192.png',
+  '/app-icon-512.png',
+  '/apple-touch-icon.png',
+  '/favicon.svg',
+  '/favicon-16.png',
+  '/favicon-32.png',
+]
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -14,7 +26,10 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((cacheNames) => Promise.all(
         cacheNames
-          .filter((cacheName) => cacheName.startsWith('daylist-') && cacheName !== CACHE_NAME)
+          .filter((cacheName) => (
+            (cacheName.startsWith('daylist-') || cacheName.startsWith('stellas-todo-'))
+            && cacheName !== CACHE_NAME
+          ))
           .map((cacheName) => caches.delete(cacheName)),
       ))
       .then(() => self.clients.claim()),
@@ -26,6 +41,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
 
   if (request.method !== 'GET' || url.origin !== self.location.origin) return
+  if (url.pathname.startsWith('/api/')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(

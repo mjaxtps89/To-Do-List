@@ -4,9 +4,15 @@ create table if not exists public.tasks (
   category text not null check (category in ('Personal', 'Work', 'Study')),
   priority text not null check (priority in ('Low', 'Medium', 'High')),
   due_date date,
+  due_time time,
+  alarm_enabled boolean not null default false,
   completed boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+alter table public.tasks
+  add column if not exists due_time time,
+  add column if not exists alarm_enabled boolean not null default false;
 
 -- Allow existing installations of the earlier signed-in schema to work without auth.
 do $$
