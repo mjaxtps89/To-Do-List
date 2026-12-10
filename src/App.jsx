@@ -4,9 +4,71 @@ import './App.css'
 
 const categories = ['Personal', 'Work', 'Study']
 const priorities = ['Low', 'Medium', 'High']
-const taskColumns = 'id, title, category, priority, due_date, due_time, alarm_enabled, completed'
+const taskColumns = 'id, title, category, priority, due_date, due_time, due_timezone, reminder_device_id, reminder_sent_at, alarm_enabled, completed'
 const firedAlarms = new Set()
 let reminderAudioContext
+let currentDeviceId
+
+function getDeviceId() {
+  if (currentDeviceId) return currentDeviceId
+
+  const storedId = window.localStorage.getItem('daylist-push-device-id')
+  if (storedId) {
+    currentDeviceId = storedId
+    return currentDeviceId
+  }
+
+  currentDeviceId = window.crypto.randomUUID()
+  window.localStorage.setItem('daylist-push-device-id', currentDeviceId)
+  return currentDeviceId
+}
+
+function decodeBase64Url(value) {
+  const padding = '='.repeat((4 - value.length % 4) % 4)
+  const base64 = (value + padding).replaceAll('-', '+').replaceAll('_', '/')
+  return Uint8Array.from(window.atob(base64), (character) => character.charCodeAt(0))
+}
+
+async function ensurePushSubscription() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.isSecureContext) {
+    throw new Error('Background notifications need the installed app on a secure HTTPS connection.')
+  }
+
+  const registration = await navigator.serviceWorker.ready
+  const configResponse = await fetch('/api/push-config')
+  if (!configResponse.ok) {
+    throw new Error('Background notifications are not configured on the deployed app yet.')
+  }
+  const { publicKey } = await configResponse.json()
+  if (!publicKey) throw new Error('Background notifications are not configured on the deployed app yet.')
+
+  const applicationServerKey = decodeBase64Url(publicKey)
+  let subscription = await registration.pushManager.getSubscription()
+  const currentKey = subscription?.options.applicationServerKey
+  const currentKeyBytes = currentKey ? new Uint8Array(currentKey) : null
+  const currentKeyMatches = currentKeyBytes?.length === applicationServerKey.length
+    && currentKeyBytes.every((byte, index) => byte === applicationServerKey[index])
+  if (subscription && !currentKeyMatches) {
+    await subscription.unsubscribe()
+    subscription = null
+  }
+
+  if (!subscription) {
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey,
+    })
+  }
+
+  const response = await fetch('/api/push-subscriptions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deviceId: getDeviceId(), subscription }),
+  })
+  if (!response.ok) {
+    throw new Error('Could not register this phone for background notifications.')
+  }
+}
 
 function unlockReminderAudio() {
   if (!window.AudioContext) return
@@ -169,7 +231,7 @@ function App() {
   const [tasks, setTasks] = useState([])
   const [theme, setTheme] = useState(getSavedTheme)
   const [tasksLoading, setTasksLoading] = useState(Boolean(supabase))
-  const [installPrompt, setInstallPrompt] = useState(null)
+  const [installPrompt, setInstallPrompt] = useState(() => window.__daylistInstallPrompt || null)
   const [isInstalled, setIsInstalled] = useState(() => (
     window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
   ))
@@ -206,11 +268,13 @@ function App() {
   useEffect(() => {
     function handleBeforeInstallPrompt(event) {
       event.preventDefault()
+      window.__daylistInstallPrompt = event
       setInstallPrompt(event)
     }
 
     function handleAppInstalled() {
       setIsInstalled(true)
+      window.__daylistInstallPrompt = null
       setInstallPrompt(null)
       setShowInstallHelp(false)
     }
@@ -297,27 +361,8 @@ function App() {
 
         try {
           playReminderSound()
-          const registration = 'serviceWorker' in navigator
-            ? await navigator.serviceWorker.getRegistration()
-            : null
-          if (registration?.showNotification) {
-            await registration.showNotification('Task reminder', {
-              body: task.title,
-              tag: `task-reminder-${task.id}`,
-              silent: false,
-              vibrate: [250, 100, 250],
-            })
-          } else {
-            new Notification('Task reminder', {
-              body: task.title,
-              tag: `task-reminder-${task.id}`,
-              silent: false,
-              vibrate: [250, 100, 250],
-            })
-          }
         } catch (error) {
-          console.error('Could not show task reminder:', error)
-          setAppError('Could not show a reminder. Check notification permissions in your browser settings.')
+          console.error('Could not play task reminder sound:', error)
         }
       }
 
@@ -413,11 +458,12 @@ function App() {
         setAppError('Allow notifications in your browser to use task alarms.')
         return
       }
+      await ensurePushSubscription()
       setAppError('')
       setNewTask((current) => ({ ...current, alarmEnabled: true }))
     } catch (error) {
-      console.error('Could not request notification permission:', error)
-      setAppError('Could not enable notifications. Check your browser settings and try again.')
+      console.error('Could not enable background notifications:', error)
+      setAppError(error.message || 'Could not enable notifications. Check your browser settings and try again.')
     }
   }
 
@@ -427,18 +473,21 @@ function App() {
   }
 
   async function handleInstallClick() {
-    if (!installPrompt) {
+    const prompt = installPrompt || window.__daylistInstallPrompt
+    if (!prompt) {
       setShowInstallHelp(true)
       return
     }
 
     try {
-      await installPrompt.prompt()
-      const { outcome } = await installPrompt.userChoice
+      await prompt.prompt()
+      const { outcome } = await prompt.userChoice
       if (outcome === 'accepted') setIsInstalled(true)
+      window.__daylistInstallPrompt = null
       setInstallPrompt(null)
     } catch (error) {
       console.error('Could not show the app install prompt:', error)
+      window.__daylistInstallPrompt = null
       setInstallPrompt(null)
       setShowInstallHelp(true)
     }
@@ -451,6 +500,16 @@ function App() {
       .filter(Boolean)
     if (!titles.length || !supabase || isSavingTasks) return
 
+    if (newTask.alarmEnabled) {
+      try {
+        await ensurePushSubscription()
+      } catch (error) {
+        console.error('Could not register this device for task alarms:', error)
+        setAppError(error.message || 'Could not register this device for task alarms.')
+        return
+      }
+    }
+
     setIsSavingTasks(true)
     try {
       const values = {
@@ -458,6 +517,9 @@ function App() {
         priority: newTask.priority,
         due_date: newTask.dueDate || null,
         due_time: newTask.dueTime || null,
+        due_timezone: newTask.alarmEnabled ? Intl.DateTimeFormat().resolvedOptions().timeZone : null,
+        reminder_device_id: newTask.alarmEnabled ? getDeviceId() : null,
+        reminder_sent_at: null,
         alarm_enabled: newTask.alarmEnabled,
       }
       const result = isEditingTask
@@ -776,7 +838,7 @@ function App() {
             {isAdding && (
               <form className="add-task-form" onSubmit={addTask}>
                 <div className="add-form-title"><span className="add-form-plus"><Icon name={isEditingTask ? 'edit' : 'plus'} size={17} /></span><textarea autoFocus aria-label={isEditingTask ? 'Task name' : 'Task names, one per line'} aria-describedby="add-task-hint" placeholder="What needs to get done?" rows={isEditingTask ? 1 : 3} value={newTask.title} onChange={(event) => setNewTask({ ...newTask, title: event.target.value })} /></div>
-                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} Alarms play a chime and show a notification while Daylist is open. Notification sound also depends on your device settings.</p>
+                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} Push notifications can arrive while the screen is locked. The app must be deployed and push setup completed.</p>
                 <div className="add-form-options">
                   <label><span className="sr-only">Category</span><select value={newTask.category} onChange={(event) => setNewTask({ ...newTask, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
                   <label><span className="sr-only">Priority</span><select value={newTask.priority} onChange={(event) => setNewTask({ ...newTask, priority: event.target.value })}>{priorities.map((priority) => <option key={priority}>{priority}</option>)}</select></label>

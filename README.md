@@ -44,7 +44,30 @@ Open Graph and Twitter metadata use the app icon for link previews.
    npm run dev
    ```
 
-Task alarms use your device's local date and time and require browser notification permission. They can alert while Daylist is open; notifications when the app and browser are closed require a push-notification server, which is not configured in this project.
+## Background task alarms
+
+Background alarms use Web Push through the Vercel API and Supabase's `pg_cron`/`pg_net`. They can show a notification while an Android phone is locked, as long as it is powered on and online. They cannot ring while the phone is powered off. Android controls notification sound, Do Not Disturb, and battery restrictions; this app cannot override those settings.
+
+To configure push delivery:
+
+1. Generate a VAPID key pair locally:
+
+   ```sh
+   npm run generate-vapid-keys
+   ```
+
+   Keep the private key secret. Do not commit it or put it in a `VITE_` variable.
+2. In Vercel project settings, add these environment variables, then redeploy:
+   - `SUPABASE_URL`: your Supabase project URL.
+   - `SUPABASE_SERVICE_ROLE_KEY`: the Supabase service-role/secret key. Server-side only; never use a `VITE_` name.
+   - `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`: the generated key pair.
+   - `VAPID_SUBJECT`: a contact such as `mailto:you@example.com`.
+   - `PUSH_CRON_SECRET`: generate a random secret with `openssl rand -hex 32`.
+3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor to add the private push-subscription table and reminder fields.
+4. In Supabase **Vault**, create secrets named `daylist_push_url` (value: `https://YOUR-VERCEL-DOMAIN.vercel.app/api/send-reminders`) and `daylist_push_cron_secret` (value: the same `PUSH_CRON_SECRET` used in Vercel). Then run [`supabase/push-scheduler.sql`](./supabase/push-scheduler.sql) **once** in Supabase SQL Editor. Ensure `pg_cron`, `pg_net`, and Vault are enabled for the project. Add secrets through Vault rather than putting their values in the SQL script.
+5. Open the deployed app on the phone, allow notifications, then create or edit and save alarms. Existing alarms need to be edited and saved once so they are assigned to this phone.
+
+Push delivery is checked once per minute. For sound, enable notifications for the installed app/Chrome in Android settings and check notification volume and Do Not Disturb. If a notification still does not arrive, verify the Vercel environment variables and Supabase Cron job run history.
 
 ## Public task list warning
 
