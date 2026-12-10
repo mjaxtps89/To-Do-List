@@ -46,7 +46,7 @@ Open Graph and Twitter metadata use the app icon for link previews.
 
 ## Background task alarms
 
-With browser notification permission, alarms can show a notification while Daylist is open. Receiving alarms while the app is closed or the phone is locked additionally requires the Web Push and Supabase scheduler setup below. The phone must be powered on and online; Android controls notification sound, Do Not Disturb, and battery restrictions, which this app cannot override.
+When Daylist is open, alarms play an in-app chime and show a reminder banner; use **Test sound** in the task form to check browser audio and device media volume. Browser notification permission is only needed for OS notifications. Receiving alarms while the app is closed or the phone is locked additionally requires the Web Push and Supabase scheduler setup below. The phone must be powered on and online; Android controls notification sound, Do Not Disturb, and battery restrictions, which this app cannot override.
 
 To configure push delivery:
 

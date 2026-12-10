@@ -70,23 +70,23 @@ async function ensurePushSubscription() {
   }
 }
 
-function unlockReminderAudio() {
-  if (!window.AudioContext) return
+async function unlockReminderAudio() {
+  if (!window.AudioContext) return false
 
   try {
     reminderAudioContext ??= new window.AudioContext()
     if (reminderAudioContext.state === 'suspended') {
-      reminderAudioContext.resume().catch((error) => {
-        console.error('Could not enable reminder sound:', error)
-      })
+      await reminderAudioContext.resume()
     }
+    return reminderAudioContext.state === 'running'
   } catch (error) {
     console.error('Could not enable reminder sound:', error)
+    return false
   }
 }
 
-function playReminderSound() {
-  if (!reminderAudioContext || reminderAudioContext.state !== 'running') return
+async function playReminderSound() {
+  if (!await unlockReminderAudio()) return false
 
   const context = reminderAudioContext
   const startAt = context.currentTime
@@ -107,15 +107,20 @@ function playReminderSound() {
     oscillator.start(start)
     oscillator.stop(start + 0.21)
   })
+  return true
 }
 
 async function showTaskReminder(task) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+
   const options = {
     body: task.title,
     tag: `task-reminder-${task.id}`,
     icon: '/app-icon-192.png',
     badge: '/app-icon-192.png',
     data: { url: '/' },
+    silent: false,
+    vibrate: [250, 100, 250],
   }
   const registration = 'serviceWorker' in navigator
     ? await navigator.serviceWorker.getRegistration()
@@ -272,6 +277,7 @@ function App() {
   const [isSavingTasks, setIsSavingTasks] = useState(false)
   const [isDeletingAll, setIsDeletingAll] = useState(false)
   const [appError, setAppError] = useState('')
+  const [activeReminder, setActiveReminder] = useState(null)
   const [newTask, setNewTask] = useState({
     title: '',
     category: 'Personal',
@@ -361,8 +367,6 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return undefined
-
     const timers = []
     const tasksWithAlarms = tasks.filter((task) => (
       task.alarmEnabled
@@ -386,9 +390,13 @@ function App() {
         }
         if (firedAlarms.has(alarmKey)) return
         firedAlarms.add(alarmKey)
+        setActiveReminder(task)
 
         try {
-          playReminderSound()
+          const played = await playReminderSound()
+          if (!played) {
+            setAppError('Reminder is showing, but sound is blocked. Tap “Test sound” once to enable audio in this browser.')
+          }
         } catch (error) {
           console.error('Could not play task reminder sound:', error)
         }
@@ -477,33 +485,36 @@ function App() {
       return
     }
 
-    unlockReminderAudio()
-
-    if (typeof Notification === 'undefined') {
-      setAppError('This browser does not support notifications for alarms.')
-      return
-    }
-
     try {
-      const permission = Notification.permission === 'granted'
-        ? 'granted'
-        : await Notification.requestPermission()
-      if (permission !== 'granted') {
-        setAppError('Allow notifications in your browser to use task alarms.')
-        return
-      }
+      await unlockReminderAudio()
       setNewTask((current) => ({ ...current, alarmEnabled: true }))
       setAppError('')
-      try {
-        await ensurePushSubscription()
-      } catch (error) {
-        console.error('Could not register background notifications:', error)
-        setAppError(`Alarm enabled while the app is open. Background notifications are unavailable: ${error.message}`)
+
+      if (typeof Notification !== 'undefined') {
+        let permission = Notification.permission
+        if (permission === 'default') permission = await Notification.requestPermission()
+        if (permission === 'granted') {
+          try {
+            await ensurePushSubscription()
+          } catch (error) {
+            console.error('Could not register background notifications:', error)
+            setAppError(`Alarm enabled while the app is open. Background notifications are unavailable: ${error.message}`)
+          }
+        } else {
+          setAppError('Alarm sound works while the app is open. Allow notifications in browser settings for alerts while the screen is locked.')
+        }
       }
     } catch (error) {
       console.error('Could not enable task notifications:', error)
       setAppError(error.message || 'Could not enable notifications. Check your browser settings and try again.')
     }
+  }
+
+  async function testReminderSound() {
+    const played = await playReminderSound()
+    setAppError(played
+      ? 'Alarm sound test played.'
+      : 'This browser could not play the test sound. Check device media volume and browser audio settings.')
   }
 
   function selectView(view) {
@@ -881,7 +892,7 @@ function App() {
             {isAdding && (
               <form className="add-task-form" onSubmit={addTask}>
                 <div className="add-form-title"><span className="add-form-plus"><Icon name={isEditingTask ? 'edit' : 'plus'} size={17} /></span><textarea autoFocus aria-label={isEditingTask ? 'Task name' : 'Task names, one per line'} aria-describedby="add-task-hint" placeholder="What needs to get done?" rows={isEditingTask ? 1 : 3} value={newTask.title} onChange={(event) => setNewTask({ ...newTask, title: event.target.value })} /></div>
-                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} Alarms notify while the app is open. Background notifications require push setup; see the README.</p>
+                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} Keep the app open for its in-app sound. Use Test sound to check your device volume.</p>
                 <div className="add-form-options">
                   <label><span className="sr-only">Category</span><select value={newTask.category} onChange={(event) => setNewTask({ ...newTask, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
                   <label><span className="sr-only">Priority</span><select value={newTask.priority} onChange={(event) => setNewTask({ ...newTask, priority: event.target.value })}>{priorities.map((priority) => <option key={priority}>{priority}</option>)}</select></label>
@@ -891,6 +902,7 @@ function App() {
                     <input type="checkbox" checked={newTask.alarmEnabled} disabled={!newTask.dueDate || !newTask.dueTime} onChange={(event) => handleAlarmChange(event.target.checked)} />
                     <span>Alarm</span>
                   </label>
+                  <button className="alarm-test-button" type="button" onClick={testReminderSound}>Test sound</button>
                   <div className="form-actions">
                     <button className="cancel-button" type="button" onClick={closeTaskForm} disabled={isSavingTasks}>Cancel</button>
                     <button className="save-button" type="submit" disabled={!(isEditingTask ? newTask.title.trim() : newTaskCount) || isSavingTasks}>{isSavingTasks ? (isEditingTask ? 'Saving…' : 'Creating…') : isEditingTask ? 'Save changes' : `Create ${newTaskCount} ${newTaskCount === 1 ? 'task' : 'tasks'}`} <Icon name="arrow" size={14} /></button>
@@ -928,9 +940,19 @@ function App() {
           </section>
 
           <div className="page-footer"><span><Icon name="sparkle" size={14} /> Small steps add up. Keep going.</span><span>DAYLIST · MAKE SPACE FOR WHAT MATTERS</span></div>
-          {appError && <p className="storage-error" role="alert">{appError}</p>}
+          {appError && <p className="storage-error" role="status">{appError}</p>}
         </section>
       </main>
+      {activeReminder && (
+        <aside className="reminder-toast" role="alert">
+          <div className="reminder-toast-copy">
+            <strong>Task reminder</strong>
+            <span>{activeReminder.title}</span>
+          </div>
+          <button type="button" onClick={testReminderSound}>Play sound</button>
+          <button type="button" onClick={() => setActiveReminder(null)} aria-label="Dismiss task reminder">Dismiss</button>
+        </aside>
+      )}
       {showInstallHelp && (
         <div className="install-overlay" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setShowInstallHelp(false)

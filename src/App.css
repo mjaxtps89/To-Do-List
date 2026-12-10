@@ -2011,6 +2011,83 @@ kbd {
   }
 }
 
+.alarm-test-button {
+  min-height: 27px;
+  padding: 0 8px;
+  color: #54745b;
+  font: inherit;
+  font-size: 9px;
+  border: 1px solid #dce7d9;
+  border-radius: 5px;
+  background: #f7faf5;
+  cursor: pointer;
+}
+
+.alarm-test-button:hover {
+  background: #edf3eb;
+}
+
+.reminder-toast {
+  position: fixed;
+  z-index: 20;
+  right: 20px;
+  bottom: 20px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #34443a;
+  border: 1px solid #dce7d9;
+  border-radius: 10px;
+  background: #fcfdf9;
+  box-shadow: 0 8px 28px #26362824;
+}
+
+.reminder-toast-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+
+.reminder-toast-copy strong {
+  color: #42644a;
+  font-size: 12px;
+}
+
+.reminder-toast-copy span {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.reminder-toast > button {
+  min-height: 30px;
+  padding: 0 8px;
+  color: #54745b;
+  font: inherit;
+  font-size: 10px;
+  border: 1px solid #dce7d9;
+  border-radius: 5px;
+  background: #f7faf5;
+  cursor: pointer;
+}
+
+.reminder-toast > button:hover {
+  background: #edf3eb;
+}
+
+@media (max-width: 480px) {
+  .reminder-toast {
+    right: 10px;
+    bottom: 10px;
+    left: 10px;
+    max-width: none;
+    gap: 7px;
+    padding: 10px;
+  }
+}
+
 .page-footer,
 .page-footer span:first-child {
   color: #828e83;
