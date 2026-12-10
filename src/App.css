@@ -2718,40 +2718,13 @@ html[data-theme="pink"] body {
 }
 
 .girl-logo {
-  --girl-background: #dce9f7;
-  --girl-halo: #eff5fb;
-  --girl-shirt: #7898bd;
   display: block;
   width: 100%;
   height: 100%;
-  overflow: visible;
+  border-radius: inherit;
+  object-fit: cover;
   animation: girl-float 3.4s ease-in-out infinite;
   transform-origin: 50% 70%;
-}
-
-.app-shell[data-theme="pink"] .girl-logo,
-html[data-theme="pink"] .setup-page .girl-logo {
-  --girl-background: #f5dfe9;
-  --girl-halo: #fff3f7;
-  --girl-shirt: #c27694;
-}
-
-.girl-bangs {
-  transform-box: fill-box;
-  transform-origin: 40% 15%;
-  animation: girl-hair-sway 4.8s ease-in-out infinite;
-}
-
-.girl-eyes {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: girl-blink 4.6s ease-in-out infinite;
-}
-
-.girl-sparkle {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: girl-twinkle 2.2s ease-in-out infinite;
 }
 
 @keyframes girl-float {
@@ -2760,35 +2733,6 @@ html[data-theme="pink"] .setup-page .girl-logo {
   }
   50% {
     transform: translateY(-2px) rotate(1deg);
-  }
-}
-
-@keyframes girl-hair-sway {
-  0%, 100% {
-    transform: rotate(0);
-  }
-  50% {
-    transform: rotate(1.5deg);
-  }
-}
-
-@keyframes girl-blink {
-  0%, 43%, 47%, 100% {
-    transform: scaleY(1);
-  }
-  45% {
-    transform: scaleY(.12);
-  }
-}
-
-@keyframes girl-twinkle {
-  0%, 100% {
-    opacity: .4;
-    transform: scale(.75);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.35);
   }
 }
 

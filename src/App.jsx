@@ -81,33 +81,7 @@ function Icon({ name, size = 18 }) {
 }
 
 function GirlLogo() {
-  return (
-    <svg className="girl-logo" viewBox="0 0 96 96" aria-hidden="true">
-      <rect width="96" height="96" rx="26" fill="var(--girl-background, #dce9f7)" />
-      <circle cx="48" cy="50" r="37" fill="var(--girl-halo, #eff5fb)" />
-      <path d="M20 91V51C20 29 32 14 49 14s29 15 29 37v40H20Z" fill="#49343a" />
-      <path d="M68 28c13 3 19 14 16 26-2 8-8 12-14 14V28Z" fill="#65434a" />
-      <path d="M36 63h25v18c0 8-25 8-25 0V63Z" fill="#e9a98c" />
-      <path d="M16 96c2-17 13-27 32-27s30 10 32 27H16Z" fill="var(--girl-shirt, #7898bd)" />
-      <path d="M30 43c0-15 8-24 19-24 11 0 19 9 19 24v12c0 14-8 23-19 23-11 0-19-9-19-23V43Z" fill="#f3c6aa" />
-      <ellipse cx="30" cy="52" rx="4" ry="6" fill="#edb494" />
-      <ellipse cx="68" cy="52" rx="4" ry="6" fill="#edb494" />
-      <g className="girl-bangs">
-        <path d="M28 43c0-17 8-27 21-27 11 0 20 9 21 24-5-3-8-8-9-13-5 7-14 11-27 12l-2 8-4-4Z" fill="#49343a" />
-        <path d="M29 36c-7 11-8 29-5 43-7-5-10-15-9-27 1-13 6-24 16-31l-2 15Z" fill="#49343a" />
-      </g>
-      <path d="M38 52h5m12 0h5" stroke="#49343a" strokeWidth="2.4" strokeLinecap="round" />
-      <g className="girl-eyes">
-        <ellipse cx="41" cy="57" rx="2.5" ry="3" fill="#49343a" />
-        <ellipse cx="58" cy="57" rx="2.5" ry="3" fill="#49343a" />
-      </g>
-      <circle cx="34" cy="63" r="3" fill="#e99f91" opacity=".52" />
-      <circle cx="64" cy="63" r="3" fill="#e99f91" opacity=".52" />
-      <path d="M45 67c2 2 5 2 7 0" fill="none" stroke="#ad6b69" strokeWidth="1.8" strokeLinecap="round" />
-      <path d="m76 17 2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z" fill="#f1ca78" />
-      <circle className="girl-sparkle" cx="19" cy="29" r="2" fill="#fff" />
-    </svg>
-  )
+  return <img className="girl-logo" src="/app-icon-192.png" alt="" aria-hidden="true" />
 }
 
 function formatDueDate(date) {
