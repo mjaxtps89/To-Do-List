@@ -6,8 +6,8 @@
   -moz-osx-font-smoothing: grayscale;
   font-optical-sizing: auto;
   font-weight: 400;
-  color: #39354b;
-  background: #fbfaff;
+  color: #34443a;
+  background: #f5f6f2;
 
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
@@ -32,11 +32,11 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid #9a84e5;
+  outline: 2px solid #78947d;
   outline-offset: 2px;
 }
 
 ::selection {
-  color: #4a3b82;
-  background: #e8e0ff;
+  color: #35533d;
+  background: #e2ebe2;
 }

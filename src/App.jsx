@@ -70,6 +70,7 @@ function App() {
   const [activeCategory, setActiveCategory] = useState(null)
   const [search, setSearch] = useState('')
   const [isAdding, setIsAdding] = useState(false)
+  const [isSavingTasks, setIsSavingTasks] = useState(false)
   const [appError, setAppError] = useState('')
   const [newTask, setNewTask] = useState({
     title: '',
@@ -141,6 +142,7 @@ function App() {
 
   const completedCount = tasks.filter((task) => task.completed).length
   const progress = tasks.length ? Math.round((completedCount / tasks.length) * 100) : 0
+  const newTaskCount = newTask.title.split(/\r?\n/).filter((title) => title.trim()).length
   const heading = activeCategory || activeView
 
   function selectView(view) {
@@ -150,28 +152,36 @@ function App() {
 
   async function addTask(event) {
     event.preventDefault()
-    const title = newTask.title.trim()
-    if (!title || !supabase) return
+    const titles = newTask.title.split(/\r?\n/).map((title) => title.trim()).filter(Boolean)
+    if (!titles.length || !supabase || isSavingTasks) return
 
-    const { data, error } = await supabase.from('tasks').insert({
-      title,
-      category: newTask.category,
-      priority: newTask.priority,
-      due_date: newTask.dueDate || null,
-    }).select('id, title, category, priority, due_date, completed').single()
+    setIsSavingTasks(true)
+    try {
+      const { data, error } = await supabase.from('tasks').insert(titles.map((title) => ({
+        title,
+        category: newTask.category,
+        priority: newTask.priority,
+        due_date: newTask.dueDate || null,
+      }))).select('id, title, category, priority, due_date, completed')
 
-    if (error) {
-      console.error('Could not create Supabase task:', error)
-      setAppError('Could not create the task. Please try again.')
-      return
+      if (error) {
+        console.error('Could not create Supabase tasks:', error)
+        setAppError('Could not create the tasks. Please try again.')
+        return
+      }
+
+      setTasks((current) => [...data.map(mapTask), ...current])
+      setAppError('')
+      setNewTask({ title: '', category: 'Personal', priority: 'Medium', dueDate: todayString() })
+      setIsAdding(false)
+      setActiveView('All tasks')
+      setActiveCategory(null)
+    } catch (error) {
+      console.error('Could not create Supabase tasks:', error)
+      setAppError('Could not create the tasks. Please try again.')
+    } finally {
+      setIsSavingTasks(false)
     }
-
-    setTasks((current) => [mapTask(data), ...current])
-    setAppError('')
-    setNewTask({ title: '', category: 'Personal', priority: 'Medium', dueDate: todayString() })
-    setIsAdding(false)
-    setActiveView('All tasks')
-    setActiveCategory(null)
   }
 
   async function toggleTask(id) {
@@ -386,14 +396,15 @@ function App() {
 
             {isAdding && (
               <form className="add-task-form" onSubmit={addTask}>
-                <div className="add-form-title"><span className="add-form-plus"><Icon name="plus" size={17} /></span><input autoFocus aria-label="Task name" placeholder="What needs to get done?" value={newTask.title} onChange={(event) => setNewTask({ ...newTask, title: event.target.value })} /></div>
+                <div className="add-form-title"><span className="add-form-plus"><Icon name="plus" size={17} /></span><textarea autoFocus aria-label="Task names, one per line" aria-describedby="add-task-hint" placeholder="What needs to get done?" rows={3} value={newTask.title} onChange={(event) => setNewTask({ ...newTask, title: event.target.value })} /></div>
+                <p className="add-form-hint" id="add-task-hint">Paste or type one task per line.</p>
                 <div className="add-form-options">
                   <label><span className="sr-only">Category</span><select value={newTask.category} onChange={(event) => setNewTask({ ...newTask, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
                   <label><span className="sr-only">Priority</span><select value={newTask.priority} onChange={(event) => setNewTask({ ...newTask, priority: event.target.value })}>{priorities.map((priority) => <option key={priority}>{priority}</option>)}</select></label>
                   <label className="due-input"><span className="sr-only">Due date</span><input type="date" value={newTask.dueDate} onChange={(event) => setNewTask({ ...newTask, dueDate: event.target.value })} /></label>
                   <div className="form-actions">
-                    <button className="cancel-button" type="button" onClick={() => setIsAdding(false)}>Cancel</button>
-                    <button className="save-button" type="submit" disabled={!newTask.title.trim()}>Create task <Icon name="arrow" size={14} /></button>
+                    <button className="cancel-button" type="button" onClick={() => setIsAdding(false)} disabled={isSavingTasks}>Cancel</button>
+                    <button className="save-button" type="submit" disabled={!newTaskCount || isSavingTasks}>{isSavingTasks ? 'Creating…' : `Create ${newTaskCount} ${newTaskCount === 1 ? 'task' : 'tasks'}`} <Icon name="arrow" size={14} /></button>
                   </div>
                 </div>
               </form>

@@ -2,6 +2,15 @@
 
 A React + Vite to-do app with a shared Supabase task list. No sign-in is required.
 
+## Install on your phone
+
+Deploy the app to Vercel (or another HTTPS host) and open its URL on your phone:
+
+- **Android:** In Chrome, open the browser menu and tap **Install app** or **Add to Home screen**.
+- **iPhone/iPad:** In Safari, tap **Share** → **Add to Home Screen**.
+
+The installed app needs an internet connection to sync tasks with Supabase.
+
 ## Run locally
 
 1. Make sure the root `.env` has your Supabase Project URL and Publishable key:

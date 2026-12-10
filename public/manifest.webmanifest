@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "Daylist — To-do list",
+  "short_name": "Daylist",
+  "description": "A simple shared to-do list for your day.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fbfaff",
+  "theme_color": "#765bd5",
+  "icons": [
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
