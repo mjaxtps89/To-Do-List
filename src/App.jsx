@@ -26,6 +26,25 @@ function mapTask(row) {
   }
 }
 
+function getTaskLoadError(error) {
+  if (error.code === '42703') {
+    const column = error.message.match(/column tasks\.([a-z_]+) does not exist/i)?.[1]
+    return column
+      ? `Your Supabase tasks table is missing the "${column}" column. Run the latest supabase/schema.sql in Supabase SQL Editor, then reload this page.`
+      : 'Your Supabase tasks table is missing a required column. Run the latest supabase/schema.sql in Supabase SQL Editor, then reload this page.'
+  }
+
+  if (error.code === '42P01') {
+    return 'The public.tasks table does not exist. Run supabase/schema.sql in Supabase SQL Editor, then reload this page.'
+  }
+
+  if (error.code === '42501') {
+    return 'Supabase denied public access to tasks. Run the latest supabase/schema.sql to enable the public task-list policy.'
+  }
+
+  return `Could not load tasks: ${error.message}${error.code ? ` (${error.code})` : ''}`
+}
+
 function Icon({ name, size = 18 }) {
   const paths = {
     all: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
@@ -215,7 +234,7 @@ function App() {
         if (!isCurrent) return
         if (error) {
           console.error('Could not load Supabase tasks:', error)
-          setAppError('Could not load tasks. Check that the tasks table and public access policy are set up.')
+          setAppError(getTaskLoadError(error))
         } else {
           setTasks(data.map(mapTask))
           setAppError('')
