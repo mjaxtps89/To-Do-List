@@ -6,6 +6,46 @@ const categories = ['Personal', 'Work', 'Study']
 const priorities = ['Low', 'Medium', 'High']
 const taskColumns = 'id, title, category, priority, due_date, due_time, alarm_enabled, completed'
 const firedAlarms = new Set()
+let reminderAudioContext
+
+function unlockReminderAudio() {
+  if (!window.AudioContext) return
+
+  try {
+    reminderAudioContext ??= new window.AudioContext()
+    if (reminderAudioContext.state === 'suspended') {
+      reminderAudioContext.resume().catch((error) => {
+        console.error('Could not enable reminder sound:', error)
+      })
+    }
+  } catch (error) {
+    console.error('Could not enable reminder sound:', error)
+  }
+}
+
+function playReminderSound() {
+  if (!reminderAudioContext || reminderAudioContext.state !== 'running') return
+
+  const context = reminderAudioContext
+  const startAt = context.currentTime
+  const notes = [659, 784, 988, 659, 784, 988]
+  const offsets = [0, 0.24, 0.48, 0.9, 1.14, 1.38]
+
+  notes.forEach((frequency, index) => {
+    const start = startAt + offsets[index]
+    const oscillator = context.createOscillator()
+    const volume = context.createGain()
+    oscillator.type = 'sine'
+    oscillator.frequency.setValueAtTime(frequency, start)
+    volume.gain.setValueAtTime(0.0001, start)
+    volume.gain.exponentialRampToValueAtTime(0.18, start + 0.025)
+    volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.2)
+    oscillator.connect(volume)
+    volume.connect(context.destination)
+    oscillator.start(start)
+    oscillator.stop(start + 0.21)
+  })
+}
 
 function todayString() {
   const date = new Date()
@@ -256,6 +296,7 @@ function App() {
         firedAlarms.add(alarmKey)
 
         try {
+          playReminderSound()
           const registration = 'serviceWorker' in navigator
             ? await navigator.serviceWorker.getRegistration()
             : null
@@ -263,9 +304,16 @@ function App() {
             await registration.showNotification('Task reminder', {
               body: task.title,
               tag: `task-reminder-${task.id}`,
+              silent: false,
+              vibrate: [250, 100, 250],
             })
           } else {
-            new Notification('Task reminder', { body: task.title, tag: `task-reminder-${task.id}` })
+            new Notification('Task reminder', {
+              body: task.title,
+              tag: `task-reminder-${task.id}`,
+              silent: false,
+              vibrate: [250, 100, 250],
+            })
           }
         } catch (error) {
           console.error('Could not show task reminder:', error)
@@ -349,6 +397,8 @@ function App() {
       setNewTask((current) => ({ ...current, alarmEnabled: false }))
       return
     }
+
+    unlockReminderAudio()
 
     if (typeof Notification === 'undefined') {
       setAppError('This browser does not support notifications for alarms.')
@@ -726,7 +776,7 @@ function App() {
             {isAdding && (
               <form className="add-task-form" onSubmit={addTask}>
                 <div className="add-form-title"><span className="add-form-plus"><Icon name={isEditingTask ? 'edit' : 'plus'} size={17} /></span><textarea autoFocus aria-label={isEditingTask ? 'Task name' : 'Task names, one per line'} aria-describedby="add-task-hint" placeholder="What needs to get done?" rows={isEditingTask ? 1 : 3} value={newTask.title} onChange={(event) => setNewTask({ ...newTask, title: event.target.value })} /></div>
-                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} Alarms notify on this device while Daylist is open.</p>
+                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} Alarms play a chime and show a notification while Daylist is open. Notification sound also depends on your device settings.</p>
                 <div className="add-form-options">
                   <label><span className="sr-only">Category</span><select value={newTask.category} onChange={(event) => setNewTask({ ...newTask, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
                   <label><span className="sr-only">Priority</span><select value={newTask.priority} onChange={(event) => setNewTask({ ...newTask, priority: event.target.value })}>{priorities.map((priority) => <option key={priority}>{priority}</option>)}</select></label>
