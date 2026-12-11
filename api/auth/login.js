@@ -27,6 +27,16 @@ export default async function handler(request, response) {
   }
 
   try {
+    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
+    const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY
+      || process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+      || process.env.VITE_SUPABASE_ANON_KEY
+    if (!supabaseUrl || !publishableKey || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      return response.status(503).json({
+        error: 'Admin sign-in is not configured. Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SERVICE_ROLE_KEY in the server environment, then redeploy.',
+      })
+    }
+
     const adminClient = getAdminClient()
     const { data: profile, error: profileError } = await adminClient
       .from('profiles')
@@ -37,14 +47,6 @@ export default async function handler(request, response) {
     if (profileError) throw profileError
     if (!profile?.email || profile.role !== 'admin' || profile.status !== 'approved') {
       return response.status(401).json({ error: 'Invalid admin username or password.' })
-    }
-
-    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
-    const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY
-      || process.env.VITE_SUPABASE_PUBLISHABLE_KEY
-      || process.env.VITE_SUPABASE_ANON_KEY
-    if (!supabaseUrl || !publishableKey) {
-      throw new Error('Supabase URL and publishable key are not configured for admin sign-in.')
     }
 
     const authClient = createClient(supabaseUrl, publishableKey, {
