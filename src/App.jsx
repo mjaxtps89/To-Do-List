@@ -995,7 +995,11 @@ function App() {
       }
     } catch (error) {
       console.error('Authentication failed:', error)
-      setAuthMessage(error.message || 'Authentication failed. Please try again.')
+      const errorMessage = error.message || 'Authentication failed. Please try again.'
+      const isFetchFailure = /failed to fetch|fetch failed|networkerror|load failed/i.test(errorMessage)
+      setAuthMessage(isFetchFailure
+        ? 'Could not reach Supabase Auth. Check your internet connection and make sure VITE_SUPABASE_URL and its publishable key belong to the same active Supabase project. Restart the local dev server after changing .env, or redeploy after changing Vercel environment variables.'
+        : errorMessage)
     } finally {
       setAuthBusy(false)
     }

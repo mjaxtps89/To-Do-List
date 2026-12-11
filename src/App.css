@@ -3237,11 +3237,21 @@ html[data-theme="red"] body {
   background: transparent;
   cursor: pointer;
   transform: translateY(-50%);
+  transition: color .12s ease, background-color .12s ease;
 }
 
 .password-visibility:hover {
   color: #52749f;
   background: #eaf1f9;
+}
+
+.password-visibility:active {
+  transform: translateY(-50%);
+  filter: none;
+}
+
+.password-visibility svg {
+  transition: opacity .12s ease;
 }
 
 .auth-submit {
