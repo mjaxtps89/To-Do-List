@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { cancelNativeAlarm, isAndroidNativeApp, scheduleNativeAlarm } from './lib/nativeClockAlarm'
 import UserProfiles from './UserProfiles.jsx'
@@ -189,6 +189,8 @@ function Icon({ name, size = 18 }) {
     budget: <><circle cx="12" cy="12" r="9" /><path d="M16 8.5c-.7-.7-1.6-1-3-1-1.7 0-3 .8-3 2s1.3 2 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.3-.3-3-1M13 6v12" /></>,
     note: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M8 13h8M8 17h8" /></>,
     cards: <><rect x="4" y="4" width="14" height="16" rx="2" /><path d="M8 8h6M8 12h6M8 16h3M8 2h12a2 2 0 0 1 2 2v14" /></>,
+    eye: <><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z" /><circle cx="12" cy="12" r="2.5" /></>,
+    eyeOff: <><path d="m3 3 18 18M10.6 6.2A10.7 10.7 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3.1 3.6M6.2 6.2C3.5 8 2 12 2 12s3.6 6 10 6c1 0 1.9-.2 2.8-.5" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
     completed: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
     people: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
     search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
@@ -267,7 +269,8 @@ function getInstallInstructions() {
 
 function getSavedTheme() {
   try {
-    return localStorage.getItem('stellas-todo-theme') === 'pink' ? 'pink' : 'blue'
+    const savedTheme = localStorage.getItem('stellas-todo-theme')
+    return savedTheme === 'red' || savedTheme === 'pink' ? 'red' : 'blue'
   } catch (error) {
     console.error('Could not read the saved theme:', error)
     return 'blue'
@@ -284,11 +287,20 @@ function App() {
   const [profileLoadAttempt, setProfileLoadAttempt] = useState(0)
   const [authLoading, setAuthLoading] = useState(Boolean(supabase))
   const [authMode, setAuthMode] = useState('signin')
-  const [authForm, setAuthForm] = useState({ email: '', password: '' })
+  const [authForm, setAuthForm] = useState({
+    email: '',
+    username: '',
+    displayName: '',
+    birthday: '',
+    password: '',
+    confirmPassword: '',
+  })
+  const [showPassword, setShowPassword] = useState(false)
   const [authBusy, setAuthBusy] = useState(false)
   const [authMessage, setAuthMessage] = useState('')
   const [adminUsers, setAdminUsers] = useState([])
   const [adminLoading, setAdminLoading] = useState(false)
+  const [adminHasLoaded, setAdminHasLoaded] = useState(false)
   const [adminError, setAdminError] = useState('')
   const [adminNotice, setAdminNotice] = useState('')
   const [adminActionUserId, setAdminActionUserId] = useState(null)
@@ -320,11 +332,12 @@ function App() {
   })
   const sessionUserId = session?.user?.id
   const sessionUserEmail = session?.user?.email ?? ''
+  const sessionUserMetadata = session?.user?.user_metadata
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     const themeColor = document.querySelector('meta[name="theme-color"]')
-    if (themeColor) themeColor.content = theme === 'pink' ? '#b96787' : '#6384b0'
+    if (themeColor) themeColor.content = theme === 'red' ? '#bd6873' : '#6384b0'
 
     try {
       localStorage.setItem('stellas-todo-theme', theme)
@@ -390,8 +403,9 @@ function App() {
         setProfileError('')
         setTasks([])
         setTasksLoading(false)
-        setShowAdmin(false)
         setAdminUsers([])
+        setAdminHasLoaded(false)
+        setShowAdmin(false)
       }
     })
 
@@ -413,7 +427,7 @@ function App() {
       setProfileError('')
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, email, role, status')
+        .select('id, email, username, display_name, birthday, role, status')
         .eq('id', userId)
         .maybeSingle()
 
@@ -426,11 +440,20 @@ function App() {
       if (data) {
         setProfile(data)
       } else {
-        const fallback = { id: userId, email: userEmail, role: 'user', status: 'pending' }
+        const username = sessionUserMetadata?.username || `user_${userId.slice(0, 8)}`
+        const fallback = {
+          id: userId,
+          email: userEmail,
+          username,
+          display_name: sessionUserMetadata?.display_name || username,
+          birthday: sessionUserMetadata?.birthday || null,
+          role: 'user',
+          status: 'pending',
+        }
         const { data: inserted, error: insertError } = await supabase
           .from('profiles')
           .insert(fallback)
-          .select('id, email, role, status')
+          .select('id, email, username, display_name, birthday, role, status')
           .single()
 
         if (!isCurrent) return
@@ -445,7 +468,7 @@ function App() {
 
     loadProfile()
     return () => { isCurrent = false }
-  }, [sessionUserId, sessionUserEmail, profileLoadAttempt])
+  }, [sessionUserId, sessionUserEmail, sessionUserMetadata, profileLoadAttempt])
 
   useEffect(() => {
     if (!supabase) return undefined
@@ -915,18 +938,53 @@ function App() {
 
     try {
       const email = authForm.email.trim()
-      if (authMode === 'signup') {
+      if (authMode === 'admin') {
+        const response = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: authForm.username.trim().toLowerCase(),
+            password: authForm.password,
+          }),
+        })
+        const result = await response.json()
+        if (!response.ok || !result.session) {
+          throw new Error(result.error || 'Could not sign in to the admin account.')
+        }
+
+        const { error } = await supabase.auth.setSession({
+          access_token: result.session.access_token,
+          refresh_token: result.session.refresh_token,
+        })
+        if (error) throw error
+        setShowAdmin(true)
+        setAdminSearch('')
+        setAdminStatusFilter('all')
+        setAdminNotice('')
+        setAuthMessage('')
+      } else if (authMode === 'signup') {
+        if (authForm.password !== authForm.confirmPassword) {
+          throw new Error('Passwords do not match.')
+        }
+
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: email.toLowerCase(),
           password: authForm.password,
+          options: {
+            data: {
+              username: authForm.username.trim().toLowerCase(),
+              display_name: authForm.displayName.trim(),
+              birthday: authForm.birthday,
+            },
+          },
         })
         if (error) throw error
         if (!data.session) {
-          setAuthMessage('Account created, but Supabase email confirmation is enabled. Turn off Confirm email in Supabase Authentication settings to use signup without email verification.')
+          setAuthMessage('Account created, but Supabase email confirmation is enabled. Confirm your email before signing in, or disable Confirm email in Supabase Authentication settings.')
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
-          email,
+          email: email.toLowerCase(),
           password: authForm.password,
         })
         if (error) throw error
@@ -946,20 +1004,22 @@ function App() {
     setTasks([])
     setProfile(null)
     setProfileError('')
-    setShowAdmin(false)
     setAdminUsers([])
+    setAdminHasLoaded(false)
+    setShowAdmin(false)
+    setAuthMode('signin')
     setAppError('')
     setAuthMessage('')
   }
 
-  async function loadAdminUsers() {
+  const loadAdminUsers = useCallback(async () => {
     if (!supabase || profile?.role !== 'admin') return
     setAdminLoading(true)
     setAdminError('')
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, email, role, status, created_at')
+        .select('id, email, username, display_name, role, status, created_at')
         .order('created_at', { ascending: false })
       if (error) throw error
       setAdminUsers(data || [])
@@ -968,8 +1028,9 @@ function App() {
       setAdminError('Could not load users. Make sure the latest supabase/schema.sql has been applied.')
     } finally {
       setAdminLoading(false)
+      setAdminHasLoaded(true)
     }
-  }
+  }, [profile?.role])
 
   async function performAdminAction(action, userId, value) {
     if (!supabase || !session?.access_token || adminActionUserId) return
@@ -1015,18 +1076,91 @@ function App() {
     }
   }
 
+  useEffect(() => {
+    if (!showAdmin || profile?.role !== 'admin' || profile.status !== 'approved') return
+    const timer = window.setTimeout(() => {
+      void loadAdminUsers()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [showAdmin, loadAdminUsers, profile?.id, profile?.role, profile?.status])
+
   async function openAdmin() {
     setShowAdmin(true)
     setAdminSearch('')
     setAdminStatusFilter('all')
     setAdminNotice('')
-    await loadAdminUsers()
   }
 
   const filteredAdminUsers = adminUsers.filter((user) => {
-    const matchesSearch = (user.email || '').toLowerCase().includes(adminSearch.trim().toLowerCase())
+    const query = adminSearch.trim().toLowerCase()
+    const matchesSearch = [user.email, user.username, user.display_name]
+      .some((value) => (value || '').toLowerCase().includes(query))
     return matchesSearch && (adminStatusFilter === 'all' || user.status === adminStatusFilter)
   })
+
+  const adminUserManager = (
+    <>
+      <p className="install-instructions admin-lead">Approve accounts, manage access and roles, or remove users.</p>
+      {adminError && <p className="auth-message admin-error" role="status">{adminError}</p>}
+      {adminNotice && <p className="auth-message admin-notice" role="status">{adminNotice}</p>}
+      {adminActionUserId && <p className="admin-empty" role="status">Updating account…</p>}
+      <div className="admin-filters">
+        <input
+          type="search"
+          placeholder="Search by name, username, or email"
+          value={adminSearch}
+          onChange={(event) => setAdminSearch(event.target.value)}
+          aria-label="Search users by name, username, or email"
+        />
+        <select
+          value={adminStatusFilter}
+          onChange={(event) => setAdminStatusFilter(event.target.value)}
+          aria-label="Filter users by status"
+        >
+          <option value="all">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="suspended">Suspended</option>
+        </select>
+      </div>
+      {adminLoading || !adminHasLoaded ? (
+        <p className="admin-empty">Loading users…</p>
+      ) : adminUsers.length === 0 ? (
+        <p className="admin-empty">No users found yet.</p>
+      ) : filteredAdminUsers.length === 0 ? (
+        <p className="admin-empty">No users match these filters.</p>
+      ) : (
+        <div className="admin-user-list">
+          {filteredAdminUsers.map((user) => (
+            <div className="admin-user-row" key={user.id} aria-busy={adminActionUserId === user.id}>
+              <div className="admin-user-main">
+                <strong>{user.display_name || user.username || user.email || 'No name'}</strong>
+                <span className="admin-user-meta">
+                  <span className="admin-role">@{user.username}</span>
+                  <span className="admin-role">{user.email}</span>
+                  <span className={`status-pill status-${user.status}`}>{user.status}</span>
+                  <span className="admin-role">{user.role}</span>
+                </span>
+              </div>
+              <div className="admin-user-actions" aria-label={`Actions for ${user.email || 'user'}`}>
+                {!['approved', 'suspended'].includes(user.status) && <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'approved')}>Approve</button>}
+                {user.status === 'approved' && <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'suspended')}>Suspend</button>}
+                {user.status === 'suspended' && <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'approved')}>Reinstate</button>}
+                {!['rejected', 'suspended'].includes(user.status) && <button type="button" className="admin-action reject" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'rejected')}>Reject</button>}
+                {!['pending', 'suspended'].includes(user.status) && <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'pending')}>Set pending</button>}
+                {user.role === 'admin'
+                  ? <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-role', user.id, 'user')}>Make user</button>
+                  : <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId)} onClick={() => performAdminAction('update-role', user.id, 'admin')}>Make admin</button>}
+                <button type="button" className="admin-action reject" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('delete-user', user.id)}>Delete</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <button className="install-done" type="button" onClick={loadAdminUsers} disabled={adminLoading || Boolean(adminActionUserId)}>Refresh</button>
+    </>
+  )
 
   if (!supabase) {
     return (
@@ -1056,41 +1190,128 @@ function App() {
       <main className="setup-page">
         <section className="setup-card auth-card">
           <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
-          <p className="auth-eyebrow">{authMode === 'signin' ? 'WELCOME BACK' : 'CREATE ACCOUNT'}</p>
-          <h1>{authMode === 'signin' ? 'Sign in' : 'Sign up'}</h1>
+          <p className="auth-eyebrow">{authMode === 'admin' ? 'ADMIN PORTAL' : authMode === 'signin' ? 'WELCOME BACK' : 'CREATE ACCOUNT'}</p>
+          <h1>{authMode === 'admin' ? 'Admin sign in' : authMode === 'signin' ? 'Sign in' : 'Sign up'}</h1>
           <p className="auth-lead">
-            {authMode === 'signin'
-              ? 'Sign in with your email and password.'
-              : 'Create an account with your email and password. An admin must approve new accounts before app access.'}
+            {authMode === 'admin'
+              ? 'Use your admin username and password to manage accounts.'
+              : authMode === 'signin'
+                ? 'Sign in with your email and password.'
+                : 'Create your account. An admin must approve new accounts before app access.'}
           </p>
           <form className="auth-form" onSubmit={handleAuthSubmit}>
-            <label className="auth-field">
-              <span>Email</span>
-              <input type="email" autoComplete="email" required value={authForm.email} onChange={(e) => setAuthForm((current) => ({ ...current, email: e.target.value }))} placeholder="you@example.com" />
-            </label>
+            {authMode === 'signup' && (
+              <>
+                <label className="auth-field">
+                  <span>Email</span>
+                  <input type="email" autoComplete="email" required value={authForm.email} onChange={(e) => setAuthForm((current) => ({ ...current, email: e.target.value }))} placeholder="you@example.com" />
+                </label>
+                <label className="auth-field">
+                  <span>Username</span>
+                  <input type="text" autoComplete="username" required minLength={3} maxLength={24} pattern="[A-Za-z0-9_]+" title="Use 3–24 letters, numbers, or underscores." value={authForm.username} onChange={(e) => setAuthForm((current) => ({ ...current, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24) }))} placeholder="Choose a username" />
+                </label>
+                <label className="auth-field">
+                  <span>Display name</span>
+                  <input type="text" autoComplete="name" required maxLength={60} value={authForm.displayName} onChange={(e) => setAuthForm((current) => ({ ...current, displayName: e.target.value }))} placeholder="Your name" />
+                </label>
+                <label className="auth-field">
+                  <span>Birthday</span>
+                  <input type="date" autoComplete="bday" required max={todayString()} value={authForm.birthday} onChange={(e) => setAuthForm((current) => ({ ...current, birthday: e.target.value }))} />
+                </label>
+              </>
+            )}
+            {authMode === 'signin' && (
+              <label className="auth-field">
+                <span>Email</span>
+                <input type="email" autoComplete="email" required value={authForm.email} onChange={(e) => setAuthForm((current) => ({ ...current, email: e.target.value }))} placeholder="you@example.com" />
+              </label>
+            )}
+            {authMode === 'admin' && (
+              <label className="auth-field">
+                <span>Admin username</span>
+                <input
+                  type="text"
+                  autoComplete="username"
+                  required
+                  minLength={3}
+                  maxLength={24}
+                  pattern="[A-Za-z0-9_]+"
+                  value={authForm.username}
+                  onChange={(event) => setAuthForm((current) => ({
+                    ...current,
+                    username: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24),
+                  }))}
+                  placeholder="Your admin username"
+                />
+              </label>
+            )}
             <label className="auth-field">
               <span>Password</span>
-              <input
-                type="password"
-                autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
-                required
-                minLength={6}
-                value={authForm.password}
-                onChange={(e) => setAuthForm((current) => ({ ...current, password: e.target.value }))}
-                placeholder="At least 6 characters"
-              />
+              <div className="password-input-wrap">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={authMode !== 'signup' ? 'current-password' : 'new-password'}
+                  required
+                  minLength={authMode === 'signup' ? 6 : undefined}
+                  value={authForm.password}
+                  onChange={(e) => setAuthForm((current) => ({ ...current, password: e.target.value }))}
+                  placeholder={authMode === 'signup' ? 'At least 6 characters' : 'Your password'}
+                />
+                <button className="password-visibility" type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>
+                  <Icon name={showPassword ? 'eyeOff' : 'eye'} size={17} />
+                </button>
+              </div>
             </label>
+            {authMode === 'signup' && (
+              <label className="auth-field">
+                <span>Confirm password</span>
+                <div className="password-input-wrap">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    value={authForm.confirmPassword}
+                    onChange={(e) => setAuthForm((current) => ({ ...current, confirmPassword: e.target.value }))}
+                    placeholder="Enter your password again"
+                  />
+                  <button className="password-visibility" type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Hide passwords' : 'Show passwords'} aria-pressed={showPassword}>
+                    <Icon name={showPassword ? 'eyeOff' : 'eye'} size={17} />
+                  </button>
+                </div>
+              </label>
+            )}
             {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
             <button className="auth-submit" type="submit" disabled={authBusy}>
-              {authBusy ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}
+              {authBusy ? 'Please wait…' : authMode === 'admin' ? 'Admin sign in' : authMode === 'signin' ? 'Sign in' : 'Create account'}
             </button>
           </form>
-          <p className="auth-switch">
-            {authMode === 'signin' ? "Don't have an account?" : 'Already have an account?'}
-            <button type="button" className="auth-switch-button" onClick={() => { setAuthMode((m) => m === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>
-              {authMode === 'signin' ? 'Sign up' : 'Sign in'}
-            </button>
-          </p>
+          {authMode === 'admin' ? (
+            <p className="auth-switch">
+              Not an admin?
+              <button type="button" className="auth-switch-button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>User sign in</button>
+            </p>
+          ) : (
+            <p className="auth-switch">
+              {authMode === 'signin' ? "Don't have an account?" : 'Already have an account?'}
+              <button type="button" className="auth-switch-button" onClick={() => { setAuthMode((m) => m === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>
+                {authMode === 'signin' ? 'Sign up' : 'Sign in'}
+              </button>
+              {authMode === 'signin' && (
+                <button
+                  type="button"
+                  className="auth-switch-button auth-admin-switch"
+                  onClick={() => {
+                    setAuthMode('admin')
+                    setAuthForm((current) => ({ ...current, username: current.username || 'zmyujatawng' }))
+                    setAuthMessage('')
+                  }}
+                >
+                  Admin sign in
+                </button>
+              )}
+            </p>
+          )}
         </section>
       </main>
     )
@@ -1110,6 +1331,22 @@ function App() {
               </div>
             </>
           ) : <p>Loading your account…</p>}
+        </section>
+      </main>
+    )
+  }
+
+  if (authMode === 'admin' && (profile.role !== 'admin' || profile.status !== 'approved')) {
+    return (
+      <main className="setup-page">
+        <section className="setup-card auth-card">
+          <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
+          <p className="auth-eyebrow">ADMIN PORTAL</p>
+          <h1>Admin access required</h1>
+          <p className="auth-lead">This account is not an approved administrator.</p>
+          <div className="profile-actions">
+            <button className="auth-submit auth-secondary" type="button" onClick={handleSignOut}>Sign out</button>
+          </div>
         </section>
       </main>
     )
@@ -1249,12 +1486,12 @@ function App() {
             <button
               className="theme-toggle"
               type="button"
-              onClick={() => setTheme((current) => current === 'blue' ? 'pink' : 'blue')}
-              aria-label={`Switch to ${theme === 'blue' ? 'pink' : 'blue'} theme`}
-              title={`Switch to ${theme === 'blue' ? 'pink' : 'blue'} theme`}
+              onClick={() => setTheme((current) => current === 'blue' ? 'red' : 'blue')}
+              aria-label={`Switch to ${theme === 'blue' ? 'red' : 'blue'} theme`}
+              title={`Switch to ${theme === 'blue' ? 'red' : 'blue'} theme`}
             >
               <Icon name={theme === 'blue' ? 'moon' : 'sun'} size={15} />
-              <span>{theme === 'blue' ? 'Blue' : 'Pink'}</span>
+              <span>{theme === 'blue' ? 'Blue' : 'Red'}</span>
             </button>
             {!isInstalled && (
               <button
@@ -1443,63 +1680,7 @@ function App() {
             </button>
             <p className="install-eyebrow">ADMIN PORTAL</p>
             <h2 id="admin-title">Manage users</h2>
-            <p className="install-instructions admin-lead">Approve accounts, manage access and roles, or remove users. Every sign-in requires a password and a verified email code.</p>
-            {adminError && <p className="auth-message admin-error" role="status">{adminError}</p>}
-            {adminNotice && <p className="auth-message admin-notice" role="status">{adminNotice}</p>}
-            {adminActionUserId && <p className="admin-empty" role="status">Updating account…</p>}
-            <div className="admin-filters">
-              <input
-                type="search"
-                placeholder="Search by email"
-                value={adminSearch}
-                onChange={(event) => setAdminSearch(event.target.value)}
-                aria-label="Search users by email"
-              />
-              <select
-                value={adminStatusFilter}
-                onChange={(event) => setAdminStatusFilter(event.target.value)}
-                aria-label="Filter users by status"
-              >
-                <option value="all">All statuses</option>
-                <option value="pending">Pending</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-                <option value="suspended">Suspended</option>
-              </select>
-            </div>
-            {adminLoading ? (
-              <p className="admin-empty">Loading users…</p>
-            ) : adminUsers.length === 0 ? (
-              <p className="admin-empty">No users found yet.</p>
-            ) : filteredAdminUsers.length === 0 ? (
-              <p className="admin-empty">No users match these filters.</p>
-            ) : (
-              <div className="admin-user-list">
-                {filteredAdminUsers.map((user) => (
-                  <div className="admin-user-row" key={user.id} aria-busy={adminActionUserId === user.id}>
-                    <div className="admin-user-main">
-                      <strong>{user.email || 'No email'}</strong>
-                      <span className="admin-user-meta">
-                        <span className={`status-pill status-${user.status}`}>{user.status}</span>
-                        <span className="admin-role">{user.role}</span>
-                      </span>
-                    </div>
-                    <div className="admin-user-actions" aria-label={`Actions for ${user.email || 'user'}`}>
-                      {!['approved', 'suspended'].includes(user.status) && <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'approved')}>Approve</button>}
-                      {user.status === 'approved' && <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'suspended')}>Suspend</button>}
-                      {user.status === 'suspended' && <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'approved')}>Reinstate</button>}
-                      {!['rejected', 'suspended'].includes(user.status) && <button type="button" className="admin-action reject" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'rejected')}>Reject</button>}
-                      {!['pending', 'suspended'].includes(user.status) && <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'pending')}>Set pending</button>}
-                      {user.role === 'admin'
-                        ? <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-role', user.id, 'user')}>Make user</button>
-                        : <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId)} onClick={() => performAdminAction('update-role', user.id, 'admin')}>Make admin</button>}
-                      <button type="button" className="admin-action reject" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('delete-user', user.id)}>Delete</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <button className="install-done" type="button" onClick={loadAdminUsers} disabled={adminLoading || Boolean(adminActionUserId)}>Refresh</button>
+            {adminUserManager}
           </section>
         </div>
       )}

@@ -42,20 +42,20 @@ The installed PWA also exposes long-press shortcuts for **Add task** and
    ```
 
    If `.env` does not exist, copy `.env.example` to create it; otherwise, add the needed values without overwriting existing project keys. The local `.env` is git-ignored. The app also accepts the legacy `VITE_SUPABASE_ANON_KEY` variable. Restart the dev server after changing variables.
-2. In Supabase **Authentication → Providers**, enable **Email** and turn off **Confirm email** to use password-only signup and login without verification emails or OTP. New accounts are saved in Supabase Auth and get a corresponding `public.profiles` row automatically; they remain pending until an admin approves them.
-3. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as server-only variables in your local `.env` and Vercel for push reminders and admin account management. These are not needed by the browser login form. Never prefix the service-role key with `VITE_`, commit it, or expose it in browser code. No SMTP settings or email provider are needed.
-4. Run the latest [`supabase/schema.sql`](./supabase/schema.sql) in Supabase **SQL Editor**. It creates/updates the app tables and enforces row-level security for approved users. It also removes the old email OTP tables and functions.
+2. In Supabase **Authentication → Providers**, enable **Email** and turn off **Confirm email** to use password-only signup and login without verification emails or OTP. Sign-up collects email, a unique username, display name, birthday, password, and password confirmation. Usernames are 3–24 lowercase letters, numbers, or underscores. Sign in with email and password. Supabase Auth stores the account, and a database trigger saves its username and profile details in `public.profiles`; new accounts remain pending until an admin approves them.
+3. Add `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` to the deployment environment for admin and server features. Keep the service-role key server-only; never prefix it with `VITE_`, commit it, or expose it in browser code. No SMTP settings or email provider are needed.
+4. Run the latest [`supabase/schema.sql`](./supabase/schema.sql) in Supabase **SQL Editor**. It creates/updates the app tables and enforces row-level security for approved users, adds unique usernames and signup details to `public.profiles`, and removes the old email OTP tables/functions. Existing accounts are assigned usernames based on their email name; the admin user list shows these usernames.
 5. Create the first admin account:
    - Sign up with your admin email and password.
    - In Supabase SQL Editor, run:
 
      ```sql
      update public.profiles
-     set role = 'admin', status = 'approved'
+     set username = 'zmyujatawng', role = 'admin', status = 'approved'
      where email = 'your-admin@example.com';
      ```
 
-   After that, sign in with the admin password and use the **Admin** button to manage users: approve, reject, suspend, change roles, or delete an account. Deleting an account permanently removes its private personal-system data. The shared task list is not owned by an individual account.
+   After that, choose **Admin sign in** on the app's login page and use the admin username and password. Only approved admin accounts can sign in to the user-management panel. The password is validated by Supabase Auth and is never hard-coded in the website. Admins can approve, reject, suspend, change roles, or delete accounts. Deleting an account permanently removes its private personal-system data. The shared task list is not owned by an individual account.
 6. Keep the server variables above configured in Vercel for server-side push and admin features. The service-role key must remain server-side.
 
 7. Run the frontend:
@@ -153,7 +153,7 @@ Push delivery is checked once per minute. For sound, enable notifications for th
 
 ## Access control notes
 
-- Sign-in uses the Supabase email and password. New accounts remain pending until an admin approves them. Supabase Auth creates the account record, and a database trigger creates its matching profile row.
+- Sign-in uses email and password through Supabase Auth. New accounts remain pending until an admin approves them.
 - New sign-ups are created with `pending` status and cannot access tasks until an admin approves them.
 - Approved users can read/add/edit/delete tasks in the shared list (same shared workspace model as before, but now gated).
 - The Publishable key is intended for browser use; never put a Supabase **Secret** or legacy **service_role** key in a `VITE_` variable or browser code. Do not share your database connection string because it contains database credentials.

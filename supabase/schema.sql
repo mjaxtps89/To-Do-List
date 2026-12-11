@@ -39,10 +39,68 @@ grant all on public.push_subscriptions to service_role;
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text unique,
+  username text,
+  display_name text not null default '',
+  birthday date,
   role text not null default 'user' check (role in ('user', 'admin')),
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   created_at timestamptz not null default now()
 );
+
+alter table public.profiles
+  add column if not exists username text,
+  add column if not exists display_name text not null default '',
+  add column if not exists birthday date;
+
+with cleaned_usernames as (
+  select
+    id,
+    coalesce(
+      nullif(left(lower(regexp_replace(split_part(coalesce(email, ''), '@', 1), '[^a-zA-Z0-9_]', '', 'g')), 15), ''),
+      'user'
+    ) as candidate
+  from public.profiles
+  where username is null or btrim(username) = ''
+),
+base_usernames as (
+  select
+    id,
+    case when char_length(candidate) >= 3 then candidate else 'user' end as base
+  from cleaned_usernames
+),
+ranked_usernames as (
+  select id, base, count(*) over (partition by base) as duplicate_count
+  from base_usernames
+)
+update public.profiles as profile
+set username = case
+  when ranked.duplicate_count = 1 then ranked.base
+  else left(ranked.base, 15) || '_' || substr(replace(profile.id::text, '-', ''), 1, 8)
+end
+from ranked_usernames as ranked
+where profile.id = ranked.id;
+
+update public.profiles
+set display_name = left(coalesce(nullif(btrim(display_name), ''), username), 60)
+where btrim(display_name) = '';
+
+alter table public.profiles
+  alter column username set not null;
+
+alter table public.profiles
+  drop constraint if exists profiles_username_format_check;
+alter table public.profiles
+  add constraint profiles_username_format_check
+  check (username ~ '^[a-z0-9_]{3,24}$');
+
+alter table public.profiles
+  drop constraint if exists profiles_display_name_length_check;
+alter table public.profiles
+  add constraint profiles_display_name_length_check
+  check (char_length(trim(display_name)) between 1 and 60);
+
+create unique index if not exists profiles_username_lower_idx
+  on public.profiles (lower(username));
 
 create table if not exists public.user_profiles (
   user_id uuid primary key references public.profiles(id) on delete cascade,
@@ -84,11 +142,33 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  account_username text;
+  account_display_name text;
+  account_birthday date;
 begin
-  insert into public.profiles (id, email, role, status)
+  account_username := lower(trim(coalesce(new.raw_user_meta_data ->> 'username', '')));
+  if account_username !~ '^[a-z0-9_]{3,24}$' then
+    raise exception 'Username must be 3 to 24 letters, numbers, or underscores.';
+  end if;
+
+  account_display_name := trim(coalesce(new.raw_user_meta_data ->> 'display_name', ''));
+  if char_length(account_display_name) not between 1 and 60 then
+    raise exception 'Display name must be between 1 and 60 characters.';
+  end if;
+
+  account_birthday := nullif(new.raw_user_meta_data ->> 'birthday', '')::date;
+  if account_birthday is null or account_birthday > current_date then
+    raise exception 'A valid birthday is required.';
+  end if;
+
+  insert into public.profiles (id, email, username, display_name, birthday, role, status)
   values (
     new.id,
     new.email,
+    account_username,
+    account_display_name,
+    account_birthday,
     case when lower(new.email) = lower(coalesce(current_setting('app.admin_email', true), '')) then 'admin' else 'user' end,
     case when lower(new.email) = lower(coalesce(current_setting('app.admin_email', true), '')) then 'approved' else 'pending' end
   )
