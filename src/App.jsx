@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './lib/supabase'
+import { cancelNativeAlarm, isAndroidNativeApp, scheduleNativeAlarm } from './lib/nativeClockAlarm'
+import UserProfiles from './UserProfiles.jsx'
+import WorkspaceTools from './WorkspaceTools.jsx'
 import './App.css'
 
 const categories = ['Personal', 'Work', 'Study']
 const priorities = ['Low', 'Medium', 'High']
+const workspaceSystems = [
+  { id: 'budget', label: 'Budget Tracker', icon: 'budget' },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar' },
+  { id: 'notepad', label: 'Notepad', icon: 'note' },
+  { id: 'flashcards', label: 'Flashcards', icon: 'cards' },
+]
 const taskColumns = 'id, title, category, priority, due_date, due_time, due_timezone, reminder_device_id, reminder_sent_at, alarm_enabled, completed'
 const firedAlarms = new Set()
 let reminderAudioContext
@@ -165,7 +174,7 @@ function getTaskLoadError(error) {
   }
 
   if (error.code === '42501') {
-    return 'Supabase denied public access to tasks. Run the latest supabase/schema.sql to enable the public task-list policy.'
+    return 'Supabase denied access to tasks. Make sure you are signed in as an approved user and have run the latest supabase/schema.sql.'
   }
 
   return `Could not load tasks: ${error.message}${error.code ? ` (${error.code})` : ''}`
@@ -176,7 +185,12 @@ function Icon({ name, size = 18 }) {
     all: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
     today: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     upcoming: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" /></>,
+    budget: <><circle cx="12" cy="12" r="9" /><path d="M16 8.5c-.7-.7-1.6-1-3-1-1.7 0-3 .8-3 2s1.3 2 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.3-.3-3-1M13 6v12" /></>,
+    note: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M8 13h8M8 17h8" /></>,
+    cards: <><rect x="4" y="4" width="14" height="16" rx="2" /><path d="M8 8h6M8 12h6M8 16h3M8 2h12a2 2 0 0 1 2 2v14" /></>,
     completed: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
+    people: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
     search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
     plus: <path d="M12 5v14M5 12h14" />,
     close: <path d="m18 6-12 12M6 6l12 12" />,
@@ -263,13 +277,40 @@ function getSavedTheme() {
 function App() {
   const [tasks, setTasks] = useState([])
   const [theme, setTheme] = useState(getSavedTheme)
-  const [tasksLoading, setTasksLoading] = useState(Boolean(supabase))
+  const [tasksLoading, setTasksLoading] = useState(false)
+  const [session, setSession] = useState(null)
+  const [profile, setProfile] = useState(null)
+  const [profileError, setProfileError] = useState('')
+  const [profileLoadAttempt, setProfileLoadAttempt] = useState(0)
+  const [authLoading, setAuthLoading] = useState(Boolean(supabase))
+  const [authMode, setAuthMode] = useState('signin')
+  const [authStep, setAuthStep] = useState('credentials')
+  const [authForm, setAuthForm] = useState({ email: '', password: '' })
+  const [otpCode, setOtpCode] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
+  const [authMessage, setAuthMessage] = useState('')
+  const [mfaStatus, setMfaStatus] = useState('signed-out')
+  const [mfaOtpSent, setMfaOtpSent] = useState(false)
+  const [mfaOtpCode, setMfaOtpCode] = useState('')
+  const [mfaBusy, setMfaBusy] = useState(false)
+  const [mfaError, setMfaError] = useState('')
+  const [mfaMessage, setMfaMessage] = useState('')
+  const [mfaCheckAttempt, setMfaCheckAttempt] = useState(0)
+  const [adminUsers, setAdminUsers] = useState([])
+  const [adminLoading, setAdminLoading] = useState(false)
+  const [adminError, setAdminError] = useState('')
+  const [adminNotice, setAdminNotice] = useState('')
+  const [adminActionUserId, setAdminActionUserId] = useState(null)
+  const [adminSearch, setAdminSearch] = useState('')
+  const [adminStatusFilter, setAdminStatusFilter] = useState('all')
+  const [showAdmin, setShowAdmin] = useState(false)
   const [installPrompt, setInstallPrompt] = useState(() => window.__daylistInstallPrompt || null)
   const [isInstalled, setIsInstalled] = useState(() => (
     window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
   ))
   const [showInstallHelp, setShowInstallHelp] = useState(false)
   const [activeView, setActiveView] = useState('All tasks')
+  const [activeSystem, setActiveSystem] = useState(null)
   const [activeCategory, setActiveCategory] = useState(null)
   const [search, setSearch] = useState('')
   const [isAdding, setIsAdding] = useState(false)
@@ -336,6 +377,132 @@ function App() {
     if (!supabase) return undefined
 
     let isCurrent = true
+    async function loadSession() {
+      try {
+        const { data, error } = await supabase.auth.getSession()
+        if (!isCurrent) return
+        if (error) console.error('Could not read session:', error)
+        setSession(data.session ?? null)
+        setMfaStatus(data.session ? 'checking' : 'signed-out')
+      } finally {
+        if (isCurrent) setAuthLoading(false)
+      }
+    }
+
+    loadSession()
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession)
+      setMfaStatus(nextSession ? 'checking' : 'signed-out')
+      setMfaOtpSent(false)
+      setMfaOtpCode('')
+      setMfaError('')
+      setMfaMessage('')
+      setAuthLoading(false)
+    })
+
+    return () => {
+      isCurrent = false
+      subscription.unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!supabase) return undefined
+    if (!session?.user) {
+      setProfile(null)
+      setProfileError('')
+      setTasks([])
+      setTasksLoading(false)
+      setShowAdmin(false)
+      return undefined
+    }
+
+    let isCurrent = true
+    async function loadProfile() {
+      setProfile(null)
+      setProfileError('')
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, email, role, status')
+        .eq('id', session.user.id)
+        .maybeSingle()
+
+      if (!isCurrent) return
+      if (error) {
+        console.error('Could not load profile:', error)
+        setProfileError('Could not load your account profile. Check that the latest supabase/schema.sql has been applied, then try again.')
+        return
+      }
+      if (data) {
+        setProfile(data)
+      } else {
+        const fallback = { id: session.user.id, email: session.user.email ?? '', role: 'user', status: 'pending' }
+        const { data: inserted, error: insertError } = await supabase
+          .from('profiles')
+          .insert(fallback)
+          .select('id, email, role, status')
+          .single()
+
+        if (!isCurrent) return
+        if (insertError) {
+          console.error('Could not create missing profile:', insertError)
+          setProfileError('Could not create your account profile. Check that the latest supabase/schema.sql has been applied, then try again.')
+          return
+        }
+        setProfile(inserted)
+      }
+    }
+
+    loadProfile()
+    return () => { isCurrent = false }
+  }, [session?.user?.id, profileLoadAttempt])
+
+  useEffect(() => {
+    if (!session?.access_token) return undefined
+
+    let isCurrent = true
+    async function checkMfaStatus() {
+      setMfaStatus('checking')
+      setMfaError('')
+
+      try {
+        const response = await fetch('/api/auth/otp', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'status' }),
+        })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error || 'Could not check your OTP status.')
+        if (!isCurrent) return
+        setMfaStatus(result.verified ? 'verified' : 'required')
+        setMfaOtpSent(false)
+        setMfaOtpCode('')
+        setMfaMessage('')
+      } catch (error) {
+        if (!isCurrent) return
+        console.error('Could not check OTP verification status:', error)
+        setMfaStatus('error')
+        setMfaError(error.message || 'Could not check your OTP status. Please retry.')
+      }
+    }
+
+    checkMfaStatus()
+    return () => { isCurrent = false }
+  }, [session?.access_token, mfaCheckAttempt])
+
+  useEffect(() => {
+    if (!supabase) return undefined
+    if (!session?.user || mfaStatus !== 'verified' || profile?.status !== 'approved') {
+      setTasks([])
+      setTasksLoading(false)
+      return undefined
+    }
+
+    let isCurrent = true
+    setTasksLoading(true)
     async function loadTasks() {
       try {
         const { data, error } = await supabase
@@ -364,9 +531,11 @@ function App() {
     return () => {
       isCurrent = false
     }
-  }, [])
+  }, [session?.user?.id, profile?.status, mfaStatus])
 
   useEffect(() => {
+    if (isAndroidNativeApp()) return undefined
+
     const timers = []
     const tasksWithAlarms = tasks.filter((task) => (
       task.alarmEnabled
@@ -446,9 +615,13 @@ function App() {
   const progress = tasks.length ? Math.round((completedCount / tasks.length) * 100) : 0
   const newTaskCount = newTask.title.split(/\r?\n/).filter((title) => title.trim()).length
   const isEditingTask = editingTaskId !== null
-  const heading = activeCategory || activeView
+  const supportsAndroidClockAlarms = isAndroidNativeApp()
+  const heading = activeSystem
+    ? workspaceSystems.find((system) => system.id === activeSystem)?.label
+    : activeCategory || activeView
 
   function startAddingTask() {
+    setActiveSystem(null)
     setEditingTaskId(null)
     setNewTask({
       title: '',
@@ -490,6 +663,8 @@ function App() {
       setNewTask((current) => ({ ...current, alarmEnabled: true }))
       setAppError('')
 
+      if (supportsAndroidClockAlarms) return
+
       if (typeof Notification !== 'undefined') {
         let permission = Notification.permission
         if (permission === 'default') permission = await Notification.requestPermission()
@@ -519,6 +694,12 @@ function App() {
 
   function selectView(view) {
     setActiveView(view)
+    setActiveSystem(null)
+    setActiveCategory(null)
+  }
+
+  function selectSystem(system) {
+    setActiveSystem(system)
     setActiveCategory(null)
   }
 
@@ -549,10 +730,9 @@ function App() {
       .map((title) => title.trim())
       .filter(Boolean)
     if (!titles.length || !supabase || isSavingTasks) return
-
     let pushRegistrationError = null
     let pushRegistered = false
-    if (newTask.alarmEnabled) {
+    if (newTask.alarmEnabled && !supportsAndroidClockAlarms) {
       try {
         await ensurePushSubscription()
         pushRegistered = true
@@ -591,14 +771,40 @@ function App() {
         return
       }
 
+      let nativeAlarmError = null
+      if (supportsAndroidClockAlarms) {
+        const savedRows = isEditingTask ? [data] : data
+        for (const row of savedRows) {
+          try {
+            if (newTask.alarmEnabled) {
+              await scheduleNativeAlarm({
+                taskId: row.id,
+                date: row.due_date,
+                time: row.due_time?.slice(0, 5),
+                message: row.title,
+              })
+            } else if (isEditingTask) {
+              await cancelNativeAlarm({ taskId: row.id })
+            }
+          } catch (error) {
+            console.error('Could not update the Android task alarm:', error)
+            nativeAlarmError ??= error
+          }
+        }
+      }
+
       if (isEditingTask) {
         setTasks((current) => current.map((task) => task.id === editingTaskId ? mapTask(data) : task))
       } else {
         setTasks((current) => [...data.map(mapTask), ...current])
       }
-      setAppError(pushRegistrationError
-        ? `Task saved. Its alarm will notify while the app is open. Background notifications are unavailable: ${pushRegistrationError.message}`
-        : '')
+      setAppError(nativeAlarmError
+        ? `Task saved, but its Android alarm could not be scheduled: ${nativeAlarmError.message || 'check notification and exact-alarm access in Android settings.'}`
+        : supportsAndroidClockAlarms && newTask.alarmEnabled
+          ? `Task saved. Android will send a one-time audible alert at ${newTask.dueTime} on ${newTask.dueDate}, even without an internet connection.`
+          : pushRegistrationError
+            ? `Task saved. Its alarm will notify while the app is open. Background notifications are unavailable: ${pushRegistrationError.message}`
+            : '')
       closeTaskForm()
       setNewTask({
         title: '',
@@ -637,6 +843,24 @@ function App() {
     }
 
     setTasks((current) => current.map((item) => item.id === id ? mapTask(data) : item))
+    if (supportsAndroidClockAlarms && task.alarmEnabled) {
+      try {
+        if (data.completed) {
+          await cancelNativeAlarm({ taskId: id })
+        } else {
+          await scheduleNativeAlarm({
+            taskId: id,
+            date: task.dueDate,
+            time: task.dueTime,
+            message: task.title,
+          })
+        }
+      } catch (error) {
+        console.error('Could not update the toggled task alarm:', error)
+        setAppError(`Task updated, but its Android alarm could not be updated: ${error.message}`)
+        return
+      }
+    }
     setAppError('')
   }
 
@@ -647,6 +871,16 @@ function App() {
       console.error('Could not delete Supabase task:', error)
       setAppError('Could not delete the task. Please try again.')
       return
+    }
+    if (supportsAndroidClockAlarms) {
+      try {
+        await cancelNativeAlarm({ taskId: id })
+      } catch (error) {
+        console.error('Could not cancel the deleted task alarm:', error)
+        setAppError(`Task deleted, but its Android alarm could not be cancelled: ${error.message}`)
+        setTasks((current) => current.filter((task) => task.id !== id))
+        return
+      }
     }
     setTasks((current) => current.filter((task) => task.id !== id))
     setAppError('')
@@ -663,8 +897,20 @@ function App() {
       setAppError('Could not clear completed tasks. Please try again.')
       return
     }
+    let androidAlarmError = null
+    if (supportsAndroidClockAlarms) {
+      const completedAlarmTasks = tasks.filter((task) => task.completed && task.alarmEnabled)
+      try {
+        await Promise.all(completedAlarmTasks.map(({ id }) => cancelNativeAlarm({ taskId: id })))
+      } catch (error) {
+        console.error('Could not cancel alarms for cleared tasks:', error)
+        androidAlarmError = error
+      }
+    }
     setTasks((current) => current.filter((task) => !task.completed))
-    setAppError('')
+    setAppError(androidAlarmError
+      ? `Tasks cleared, but an Android alarm could not be cancelled: ${androidAlarmError.message}`
+      : '')
   }
 
   async function deleteAllTasks() {
@@ -684,8 +930,19 @@ function App() {
         return
       }
 
+      let androidAlarmError = null
+      if (supportsAndroidClockAlarms) {
+        try {
+          await Promise.all(tasks.filter((task) => task.alarmEnabled).map(({ id }) => cancelNativeAlarm({ taskId: id })))
+        } catch (error) {
+          console.error('Could not cancel alarms for deleted tasks:', error)
+          androidAlarmError = error
+        }
+      }
       setTasks([])
-      setAppError('')
+      setAppError(androidAlarmError
+        ? `Tasks deleted, but an Android alarm could not be cancelled: ${androidAlarmError.message}`
+        : '')
     } catch (error) {
       console.error('Could not delete all Supabase tasks:', error)
       setAppError('Could not delete all tasks. Please try again.')
@@ -694,6 +951,218 @@ function App() {
     }
   }
 
+  async function handleAuthSubmit(event) {
+    event.preventDefault()
+    if (!supabase || authBusy) return
+    setAuthBusy(true)
+    setAuthMessage('')
+    setAppError('')
+
+    try {
+      const email = authForm.email.trim()
+      if (authStep === 'signup-otp') {
+        const { error } = await supabase.auth.verifyOtp({
+          email,
+          token: otpCode.trim(),
+          type: 'signup',
+        })
+        if (error) throw error
+        const { error: signOutError } = await supabase.auth.signOut()
+        if (signOutError) throw signOutError
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email,
+          password: authForm.password,
+        })
+        if (signInError) throw signInError
+        setAuthMessage('')
+      } else if (authMode === 'signup') {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password: authForm.password,
+        })
+        if (error) throw error
+        if (!data.session) {
+          setAuthStep('signup-otp')
+          setOtpCode('')
+          setAuthMessage(`We sent an account verification code to ${email}.`)
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password: authForm.password,
+        })
+        if (error) throw error
+        setAuthMessage('')
+      }
+    } catch (error) {
+      console.error('Authentication failed:', error)
+      setAuthMessage(error.message || 'Authentication failed. Please try again.')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  async function handleResendOtp() {
+    if (!supabase || authBusy) return
+    setAuthBusy(true)
+    setAuthMessage('')
+
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: authForm.email.trim(),
+      })
+      if (error) throw error
+      setAuthMessage(`A new account verification code was sent to ${authForm.email.trim()}.`)
+    } catch (error) {
+      console.error('Could not resend authentication code:', error)
+      setAuthMessage(error.message || 'Could not resend the code. Please try again.')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  async function handleMfaAction(action) {
+    if (!session?.access_token || mfaBusy) return
+    if (action === 'verify' && !/^\d{6}$/.test(mfaOtpCode)) {
+      setMfaError('Enter the six-digit code from your email.')
+      return
+    }
+
+    setMfaBusy(true)
+    setMfaError('')
+    setMfaMessage('')
+
+    try {
+      const response = await fetch('/api/auth/otp', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action,
+          ...(action === 'verify' ? { code: mfaOtpCode } : {}),
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        const cooldown = Number(result.retryAfter)
+        throw new Error(cooldown > 0
+          ? `Please wait ${cooldown} seconds before requesting another code.`
+          : result.error || 'Could not complete OTP verification.')
+      }
+
+      if (action === 'send') {
+        if (result.verified) {
+          setMfaStatus('verified')
+          return
+        }
+        setMfaOtpSent(true)
+        setMfaOtpCode('')
+        setMfaMessage(`A verification code was sent to ${session.user.email}.`)
+      } else {
+        setMfaStatus('verified')
+        setMfaOtpSent(false)
+        setMfaOtpCode('')
+        setMfaMessage('')
+      }
+    } catch (error) {
+      console.error(`Could not ${action} MFA code:`, error)
+      setMfaError(error.message || 'Could not complete OTP verification.')
+    } finally {
+      setMfaBusy(false)
+    }
+  }
+
+  async function handleSignOut() {
+    if (!supabase) return
+    await supabase.auth.signOut()
+    setTasks([])
+    setProfile(null)
+    setProfileError('')
+    setShowAdmin(false)
+    setAdminUsers([])
+    setAppError('')
+    setAuthMessage('')
+  }
+
+  async function loadAdminUsers() {
+    if (!supabase || profile?.role !== 'admin') return
+    setAdminLoading(true)
+    setAdminError('')
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, email, role, status, created_at')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      setAdminUsers(data || [])
+    } catch (error) {
+      console.error('Could not load users:', error)
+      setAdminError('Could not load users. Make sure the latest supabase/schema.sql has been applied.')
+    } finally {
+      setAdminLoading(false)
+    }
+  }
+
+  async function performAdminAction(action, userId, value) {
+    if (!supabase || !session?.access_token || adminActionUserId) return
+
+    const target = adminUsers.find((user) => user.id === userId)
+    if (!target) return
+    if (action === 'delete-user' && !window.confirm(`Permanently delete ${target.email || 'this account'}? This cannot be undone.`)) return
+
+    setAdminActionUserId(userId)
+    setAdminError('')
+    setAdminNotice('')
+    try {
+      const response = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action,
+          userId,
+          ...(action === 'update-role' ? { role: value } : {}),
+          ...(action === 'update-status' ? { status: value } : {}),
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not complete the user action.')
+
+      if (action === 'delete-user') {
+        setAdminUsers((current) => current.filter((user) => user.id !== userId))
+        setAdminNotice(`${target.email || 'Account'} was deleted.`)
+      } else {
+        setAdminUsers((current) => current.map((user) => user.id === userId
+          ? { ...user, ...(action === 'update-role' ? { role: value } : { status: value }) }
+          : user))
+        setAdminNotice(`${target.email || 'Account'} updated.`)
+      }
+    } catch (error) {
+      console.error('Could not perform admin user action:', error)
+      setAdminError(error.message || 'Could not complete the user action.')
+    } finally {
+      setAdminActionUserId(null)
+    }
+  }
+
+  async function openAdmin() {
+    setShowAdmin(true)
+    setAdminSearch('')
+    setAdminStatusFilter('all')
+    setAdminNotice('')
+    await loadAdminUsers()
+  }
+
+  const filteredAdminUsers = adminUsers.filter((user) => {
+    const matchesSearch = (user.email || '').toLowerCase().includes(adminSearch.trim().toLowerCase())
+    return matchesSearch && (adminStatusFilter === 'all' || user.status === adminStatusFilter)
+  })
+
   if (!supabase) {
     return (
       <main className="setup-page">
@@ -701,6 +1170,227 @@ function App() {
           <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
           <h1>Connect Supabase</h1>
           <p>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> in your root .env file, then restart the dev server.</p>
+        </section>
+      </main>
+    )
+  }
+
+  if (authLoading) {
+    return (
+      <main className="setup-page">
+        <section className="setup-card setup-loading">
+          <div className="brand-mark"><GirlLogo /></div>
+          <p>Loading…</p>
+        </section>
+      </main>
+    )
+  }
+
+  if (!session) {
+    return (
+      <main className="setup-page">
+        <section className="setup-card auth-card">
+          <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
+          <p className="auth-eyebrow">{authMode === 'signin' ? 'WELCOME BACK' : 'CREATE ACCOUNT'}</p>
+          <h1>{authMode === 'signin' ? 'Sign in' : 'Sign up'}</h1>
+          <p className="auth-lead">
+            {authMode === 'signin'
+              ? 'Sign in with your email and password. We’ll ask for an email verification code before opening the app.'
+              : 'Create an account with your email and password. Email verification and admin approval are required before you can use the app.'}
+          </p>
+          <form className="auth-form" onSubmit={handleAuthSubmit}>
+            {authStep === 'credentials' ? (
+              <>
+              <label className="auth-field">
+                <span>Email</span>
+                <input type="email" autoComplete="email" required value={authForm.email} onChange={(e) => setAuthForm((current) => ({ ...current, email: e.target.value }))} placeholder="you@example.com" />
+              </label>
+              <label className="auth-field">
+                <span>Password</span>
+                <input
+                  type="password"
+                  autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                  required
+                  minLength={6}
+                  value={authForm.password}
+                  onChange={(e) => setAuthForm((current) => ({ ...current, password: e.target.value }))}
+                  placeholder="At least 6 characters"
+                />
+              </label>
+              </>
+            ) : (
+              <>
+                <label className="auth-field">
+                  <span>Account verification code</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    required
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                  />
+                </label>
+                <button className="auth-switch-button" type="button" onClick={() => { setAuthStep('credentials'); setOtpCode(''); setAuthMessage('') }}>
+                  Use a different email
+                </button>
+              </>
+            )}
+            {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
+            <button className="auth-submit" type="submit" disabled={authBusy}>
+              {authBusy ? 'Please wait…' : authStep === 'signup-otp' ? 'Verify email' : authMode === 'signin' ? 'Sign in' : 'Create account'}
+            </button>
+            {authStep === 'signup-otp' && (
+              <button className="auth-switch-button" type="button" onClick={handleResendOtp} disabled={authBusy}>
+                Resend verification code
+              </button>
+            )}
+          </form>
+          {authStep === 'credentials' && (
+            <p className="auth-switch">
+              {authMode === 'signin' ? "Don't have an account?" : 'Already have an account?'}
+              <button type="button" className="auth-switch-button" onClick={() => { setAuthMode((m) => m === 'signin' ? 'signup' : 'signin'); setAuthMessage(''); setOtpCode('') }}>
+                {authMode === 'signin' ? 'Sign up' : 'Sign in'}
+              </button>
+            </p>
+          )}
+        </section>
+      </main>
+    )
+  }
+
+  if (mfaStatus === 'checking' || mfaStatus === 'signed-out') {
+    return (
+      <main className="setup-page">
+        <section className="setup-card setup-loading">
+          <div className="brand-mark"><GirlLogo /></div>
+          <p>Checking your verification status…</p>
+        </section>
+      </main>
+    )
+  }
+
+  if (mfaStatus === 'error') {
+    return (
+      <main className="setup-page">
+        <section className="setup-card auth-card">
+          <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
+          <p className="auth-eyebrow">EMAIL VERIFICATION</p>
+          <h1>Could not check OTP</h1>
+          <p className="auth-message" role="alert">{mfaError}</p>
+          <div className="profile-actions">
+            <button className="auth-submit" type="button" onClick={() => setMfaCheckAttempt((attempt) => attempt + 1)}>Try again</button>
+            <button className="auth-submit auth-secondary" type="button" onClick={handleSignOut}>Sign out</button>
+          </div>
+        </section>
+      </main>
+    )
+  }
+
+  if (mfaStatus === 'required') {
+    return (
+      <main className="setup-page">
+        <section className="setup-card auth-card">
+          <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
+          <p className="auth-eyebrow">SECOND-STEP VERIFICATION</p>
+          <h1>Verify it’s you</h1>
+          <p className="auth-lead">
+            {mfaOtpSent
+              ? `Enter the six-digit code sent to ${session.user.email}.`
+              : `Your password is verified. Request a one-time code sent to ${session.user.email} to continue.`}
+          </p>
+          {mfaOtpSent && (
+            <label className="auth-field">
+              <span>Email verification code</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={mfaOtpCode}
+                onChange={(event) => setMfaOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="123456"
+              />
+            </label>
+          )}
+          {mfaMessage && <p className="auth-message" role="status">{mfaMessage}</p>}
+          {mfaError && <p className="auth-message admin-error" role="alert">{mfaError}</p>}
+          <div className="profile-actions">
+            {!mfaOtpSent ? (
+              <button className="auth-submit" type="button" onClick={() => handleMfaAction('send')} disabled={mfaBusy}>
+                {mfaBusy ? 'Please wait…' : 'Request OTP'}
+              </button>
+            ) : (
+              <>
+                <button className="auth-submit" type="button" onClick={() => handleMfaAction('verify')} disabled={mfaBusy}>
+                  {mfaBusy ? 'Please wait…' : 'Verify and continue'}
+                </button>
+                <button className="auth-switch-button" type="button" onClick={() => handleMfaAction('send')} disabled={mfaBusy}>
+                  Resend code
+                </button>
+              </>
+            )}
+            <button className="auth-submit auth-secondary" type="button" onClick={handleSignOut}>Sign out</button>
+          </div>
+        </section>
+      </main>
+    )
+  }
+
+  if (mfaStatus !== 'verified') {
+    return (
+      <main className="setup-page">
+        <section className="setup-card setup-loading">
+          <div className="brand-mark"><GirlLogo /></div>
+          <p>Loading…</p>
+        </section>
+      </main>
+    )
+  }
+
+  if (!profile) {
+    return (
+      <main className="setup-page">
+        <section className="setup-card setup-loading">
+          <div className="brand-mark"><GirlLogo /></div>
+          {profileError ? (
+            <>
+              <p className="auth-message" role="alert">{profileError}</p>
+              <div className="profile-actions">
+                <button className="auth-submit" type="button" onClick={() => setProfileLoadAttempt((attempt) => attempt + 1)}>Retry</button>
+                <button className="auth-submit auth-secondary" type="button" onClick={handleSignOut}>Sign out</button>
+              </div>
+            </>
+          ) : <p>Loading your account…</p>}
+        </section>
+      </main>
+    )
+  }
+
+  if (profile.status !== 'approved') {
+    return (
+      <main className="setup-page">
+        <section className="setup-card auth-card">
+          <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
+          <p className="auth-eyebrow">ACCOUNT STATUS</p>
+          <h1>{profile.status === 'rejected' ? 'Access denied' : 'Waiting for approval'}</h1>
+          <p className="auth-lead">
+            {profile.status === 'rejected'
+              ? 'Your account was not approved. Contact the admin if you think this is a mistake.'
+              : 'Your account has been created. An admin needs to approve it before you can use this app.'}
+          </p>
+          <div className="status-pill-row">
+            <span className={`status-pill status-${profile.status}`}>{profile.status}</span>
+            <span className="status-email">{profile.email}</span>
+          </div>
+          <div className="profile-actions">
+            <button className="auth-submit" type="button" onClick={() => setProfileLoadAttempt((attempt) => attempt + 1)}>Check approval</button>
+            <button className="auth-submit auth-secondary" type="button" onClick={handleSignOut}>Sign out</button>
+          </div>
         </section>
       </main>
     )
@@ -722,6 +1412,7 @@ function App() {
     { label: 'Upcoming', icon: 'upcoming', count: counts.upcoming },
     { label: 'All tasks', icon: 'all', count: counts.all },
     { label: 'Completed', icon: 'completed', count: counts.completed },
+    { label: 'Member profiles', icon: 'people' },
   ]
 
   return (
@@ -739,7 +1430,7 @@ function App() {
         </button>
 
         <div className="sidebar-label">WORKSPACE</div>
-        <nav className="main-nav" aria-label="Task views">
+        <nav className="main-nav" aria-label="Workspace navigation">
           {navItems.map(({ label, icon, count }) => (
             <button
               className={`nav-item ${activeView === label && !activeCategory ? 'is-active' : ''}`}
@@ -749,7 +1440,7 @@ function App() {
             >
               <Icon name={icon} size={18} />
               <span>{label}</span>
-              <span className="nav-count">{count}</span>
+              {count != null && <span className="nav-count">{count}</span>}
             </button>
           ))}
         </nav>
@@ -773,6 +1464,22 @@ function App() {
           })}
         </div>
 
+        <div className="sidebar-label systems-label">MY SYSTEMS</div>
+        <nav className="system-nav" aria-label="Personal systems">
+          {workspaceSystems.map(({ id, label, icon }) => (
+            <button
+              className={`nav-item ${activeSystem === id ? 'is-active' : ''}`}
+              key={id}
+              type="button"
+              onClick={() => selectSystem(id)}
+              aria-current={activeSystem === id ? 'page' : undefined}
+            >
+              <Icon name={icon} size={18} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+
         <div className="sidebar-bottom">
           <div className="progress-card">
             <div className="progress-card-top">
@@ -784,8 +1491,8 @@ function App() {
             <p>{completedCount} of {tasks.length} tasks completed</p>
           </div>
           <div className="profile">
-            <div className="avatar">D</div>
-            <div className="profile-copy"><strong>Shared workspace</strong><span>Public task list</span></div>
+            <div className="avatar">{(profile?.email || 'U').slice(0, 1).toUpperCase()}</div>
+            <div className="profile-copy"><strong>{profile?.email || 'Signed in'}</strong><span>{profile?.role === 'admin' ? 'Admin' : 'Approved user'}</span></div>
           </div>
         </div>
       </aside>
@@ -817,10 +1524,20 @@ function App() {
                 <span>Install</span>
               </button>
             )}
+            {profile?.role === 'admin' && (
+              <button className="install-button" type="button" onClick={openAdmin}>Admin</button>
+            )}
+            <button className="install-button signout-button" type="button" onClick={handleSignOut}>Sign out</button>
           </div>
         </header>
 
         <section className="content-area">
+          {activeSystem ? (
+            <WorkspaceTools key={`${session.user.id}-${activeSystem}`} system={activeSystem} userId={session.user.id} />
+          ) : activeView === 'Member profiles' ? (
+            <UserProfiles key={session.user.id} userId={session.user.id} />
+          ) : (
+            <>
           <div className="page-heading">
             <div>
               <div className="date-eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
@@ -892,7 +1609,8 @@ function App() {
             {isAdding && (
               <form className="add-task-form" onSubmit={addTask}>
                 <div className="add-form-title"><span className="add-form-plus"><Icon name={isEditingTask ? 'edit' : 'plus'} size={17} /></span><textarea autoFocus aria-label={isEditingTask ? 'Task name' : 'Task names, one per line'} aria-describedby="add-task-hint" placeholder="What needs to get done?" rows={isEditingTask ? 1 : 3} value={newTask.title} onChange={(event) => setNewTask({ ...newTask, title: event.target.value })} /></div>
-                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} Keep the app open for its in-app sound. Use Test sound to check your device volume.</p>
+                <p className="add-form-hint" id="add-task-hint">{isEditingTask ? 'Update this task and its reminder details.' : 'Paste or type one task per line.'} {supportsAndroidClockAlarms ? 'Android alarms ring offline while the phone is on.' : 'Keep the app open for its in-app sound.'} Use Test sound to check your device volume.</p>
+                {supportsAndroidClockAlarms && <p className="alarm-clock-note">On Android, this schedules a one-time alarm for the task date and time. Allow notifications and exact alarms when prompted. The alarm works offline while your phone is on.</p>}
                 <div className="add-form-options">
                   <label><span className="sr-only">Category</span><select value={newTask.category} onChange={(event) => setNewTask({ ...newTask, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
                   <label><span className="sr-only">Priority</span><select value={newTask.priority} onChange={(event) => setNewTask({ ...newTask, priority: event.target.value })}>{priorities.map((priority) => <option key={priority}>{priority}</option>)}</select></label>
@@ -938,6 +1656,8 @@ function App() {
               </div>
             )}
           </section>
+            </>
+          )}
 
           <div className="page-footer"><span><Icon name="sparkle" size={14} /> Small steps add up. Keep going.</span><span>DAYLIST · MAKE SPACE FOR WHAT MATTERS</span></div>
           {appError && <p className="storage-error" role="status">{appError}</p>}
@@ -966,6 +1686,76 @@ function App() {
             <h2 id="install-title">Add it to your home screen</h2>
             <p className="install-instructions">{getInstallInstructions()}</p>
             <button className="install-done" type="button" onClick={() => setShowInstallHelp(false)}>Got it</button>
+          </section>
+        </div>
+      )}
+      {showAdmin && (
+        <div className="install-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setShowAdmin(false)
+        }}>
+          <section className="install-dialog admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
+            <button className="install-close" type="button" onClick={() => setShowAdmin(false)} aria-label="Close admin panel">
+              <Icon name="close" size={18} />
+            </button>
+            <p className="install-eyebrow">ADMIN PORTAL</p>
+            <h2 id="admin-title">Manage users</h2>
+            <p className="install-instructions admin-lead">Approve accounts, manage access and roles, or remove users. Every sign-in requires a password and a verified email code.</p>
+            {adminError && <p className="auth-message admin-error" role="status">{adminError}</p>}
+            {adminNotice && <p className="auth-message admin-notice" role="status">{adminNotice}</p>}
+            {adminActionUserId && <p className="admin-empty" role="status">Updating account…</p>}
+            <div className="admin-filters">
+              <input
+                type="search"
+                placeholder="Search by email"
+                value={adminSearch}
+                onChange={(event) => setAdminSearch(event.target.value)}
+                aria-label="Search users by email"
+              />
+              <select
+                value={adminStatusFilter}
+                onChange={(event) => setAdminStatusFilter(event.target.value)}
+                aria-label="Filter users by status"
+              >
+                <option value="all">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="suspended">Suspended</option>
+              </select>
+            </div>
+            {adminLoading ? (
+              <p className="admin-empty">Loading users…</p>
+            ) : adminUsers.length === 0 ? (
+              <p className="admin-empty">No users found yet.</p>
+            ) : filteredAdminUsers.length === 0 ? (
+              <p className="admin-empty">No users match these filters.</p>
+            ) : (
+              <div className="admin-user-list">
+                {filteredAdminUsers.map((user) => (
+                  <div className="admin-user-row" key={user.id} aria-busy={adminActionUserId === user.id}>
+                    <div className="admin-user-main">
+                      <strong>{user.email || 'No email'}</strong>
+                      <span className="admin-user-meta">
+                        <span className={`status-pill status-${user.status}`}>{user.status}</span>
+                        <span className="admin-role">{user.role}</span>
+                      </span>
+                    </div>
+                    <div className="admin-user-actions" aria-label={`Actions for ${user.email || 'user'}`}>
+                      {!['approved', 'suspended'].includes(user.status) && <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'approved')}>Approve</button>}
+                      {user.status === 'approved' && <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'suspended')}>Suspend</button>}
+                      {user.status === 'suspended' && <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'approved')}>Reinstate</button>}
+                      {!['rejected', 'suspended'].includes(user.status) && <button type="button" className="admin-action reject" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'rejected')}>Reject</button>}
+                      {!['pending', 'suspended'].includes(user.status) && <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'pending')}>Set pending</button>}
+                      {user.role === 'admin'
+                        ? <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-role', user.id, 'user')}>Make user</button>
+                        : <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId)} onClick={() => performAdminAction('update-role', user.id, 'admin')}>Make admin</button>}
+                      <button type="button" className="admin-action reject" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('delete-user', user.id)}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button className="install-done" type="button" onClick={loadAdminUsers} disabled={adminLoading || Boolean(adminActionUserId)}>Refresh</button>
           </section>
         </div>
       )}

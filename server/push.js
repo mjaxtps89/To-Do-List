@@ -34,6 +34,16 @@ export function getDeviceId(value) {
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 }
 
+export function isTimeZone(value) {
+  if (typeof value !== 'string' || !value || value.length > 100) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function isSupportedPushEndpoint(value) {
   try {
     const url = new URL(value)

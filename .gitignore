@@ -14,6 +14,14 @@ dist-ssr
 .env
 .env.*
 !.env.example
+android/.gradle/
+android/local.properties
+android/**/build/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/assets/cordova.js
+android/app/src/main/assets/cordova_plugins.js
 
 # Editor directories and files
 .vscode/*

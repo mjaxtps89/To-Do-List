@@ -28,6 +28,23 @@ function localMinute(timeZone, now) {
   return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`
 }
 
+function formatAlarmTime(value) {
+  const [hours, minutes] = value.slice(0, 5).split(':').map(Number)
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return ''
+  const suffix = hours >= 12 ? 'PM' : 'AM'
+  const hour = hours % 12 || 12
+  return `${hour}:${String(minutes).padStart(2, '0')} ${suffix}`
+}
+
+// How long the push service keeps an undelivered reminder. A longer window
+// means a phone that was offline or powered off still gets the alarm when it
+// reconnects, at the cost of receiving it late.
+function getTtlSeconds() {
+  const configured = Number(process.env.PUSH_TTL_SECONDS)
+  if (Number.isFinite(configured) && configured > 0) return Math.floor(configured)
+  return 6 * 60 * 60
+}
+
 export default async function handler(request, response) {
   if (request.method !== 'POST') {
     response.setHeader('Allow', 'POST')
@@ -51,21 +68,12 @@ export default async function handler(request, response) {
       .limit(1000)
 
     if (taskError) throw taskError
-    const now = new Date()
-    const dueTasks = tasks.filter((task) => {
-      try {
-        return `${task.due_date}T${task.due_time.slice(0, 5)}` <= localMinute(task.due_timezone, now)
-      } catch (error) {
-        console.error(`Invalid reminder timezone for task ${task.id}:`, error)
-        return false
-      }
-    })
-    if (!dueTasks.length) return response.status(200).json({ sent: 0 })
+    if (!tasks.length) return response.status(200).json({ sent: 0 })
 
-    const deviceIds = [...new Set(dueTasks.map((task) => task.reminder_device_id))]
+    const deviceIds = [...new Set(tasks.map((task) => task.reminder_device_id))]
     const { data: subscriptions, error: subscriptionError } = await supabase
       .from('push_subscriptions')
-      .select('device_id, endpoint, subscription')
+      .select('device_id, endpoint, subscription, device_timezone')
       .in('device_id', deviceIds)
       .limit(1000)
     if (subscriptionError) throw subscriptionError
@@ -77,19 +85,32 @@ export default async function handler(request, response) {
       subscriptionsByDevice.set(subscription.device_id, current)
     }
 
+    const now = new Date()
+    const ttl = getTtlSeconds()
     let sent = 0
     const failures = []
-    for (const task of dueTasks) {
+    for (const task of tasks) {
       const taskSubscriptions = subscriptionsByDevice.get(task.reminder_device_id) || []
+      const alarmTime = formatAlarmTime(task.due_time)
       let delivered = 0
       for (const item of taskSubscriptions) {
+        const timeZone = item.device_timezone || task.due_timezone
+        let isDue = false
+        try {
+          isDue = `${task.due_date}T${task.due_time.slice(0, 5)}` <= localMinute(timeZone, now)
+        } catch (error) {
+          console.error(`Invalid reminder timezone for task ${task.id}:`, error)
+          continue
+        }
+        if (!isDue) continue
+
         try {
           await sendNotification(item.subscription, JSON.stringify({
             title: 'Task reminder',
-            body: task.title,
+            body: alarmTime ? `${task.title} · alarm set for ${alarmTime}` : task.title,
             tag: `task-reminder-${task.id}`,
-            url: '/',
-          }), { TTL: 3600, urgency: 'high' })
+            url: `/#task-${task.id}`,
+          }), { TTL: ttl, urgency: 'high' })
           delivered += 1
         } catch (error) {
           if (error.statusCode === 404 || error.statusCode === 410) {

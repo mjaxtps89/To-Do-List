@@ -1,6 +1,6 @@
 # Stella's To-Do-Lists
 
-A React + Vite to-do app with a shared Supabase task list. No sign-in is required.
+A React + Vite to-do app with a shared Supabase task list, sign-in/sign-up, and an admin approval portal.
 
 ## Install on your phone
 
@@ -11,8 +11,8 @@ Deploy the app to Vercel (or another HTTPS host) and open its URL on your phone:
 
 This installs the website as a PWA; it does not download an APK from an app store. The local development server (`localhost` or `127.0.0.1`) is not the phone install link, and a computer's localhost address cannot be opened from a phone. Deploy the production app to an HTTPS host, then open that deployed HTTPS URL directly in Chrome or Safari (not an in-app browser) and use the browser menu/share steps above.
 
-The installed app needs an internet connection to sync tasks with Supabase.
-The app shell is cached for opening the interface offline, but tasks are not stored offline.
+The installed app needs an internet connection to sync tasks and personal systems with Supabase.
+The app shell is cached for opening the interface offline, but user data is not stored offline.
 
 ## RSS feed and link previews
 
@@ -21,10 +21,16 @@ recent tasks. Set `PUBLIC_APP_URL` to the canonical HTTPS origin of your deploym
 to use it for the feed and absolute link-preview URLs.
 
 The RSS feed is public, just like the shared task list. Anyone with the feed URL
-can read task titles, categories, priorities, completion status, and due dates.
-Do not add private or sensitive task details.
+can read task titles, categories, priorities, completion status, and due dates
+and times. Do not add private or sensitive task details. Each feed item links
+back to its row in the app (`/#task-<id>`), and the footer has an **RSS feed** link.
 
-Open Graph and Twitter metadata use the app icon for link previews.
+Open Graph and Twitter metadata use the app icon for link previews. When
+`PUBLIC_APP_URL` (or Vercel's project URL) is set, the build rewrites the preview
+URL and image to absolute HTTPS addresses.
+
+The installed PWA also exposes long-press shortcuts for **Add task** and
+**Today** using the manifest's `shortcuts`.
 
 ## Run locally
 
@@ -35,18 +41,98 @@ Open Graph and Twitter metadata use the app icon for link previews.
    VITE_SUPABASE_PUBLISHABLE_KEY=your-public-publishable-key
    ```
 
-   The local `.env` is git-ignored. `.env.example` is a safe template. The app also accepts the legacy `VITE_SUPABASE_ANON_KEY` variable. Restart the dev server after changing environment variables.
-2. In your Supabase dashboard, open **SQL Editor**, paste and run the contents of [`supabase/schema.sql`](./supabase/schema.sql). This creates or updates the tasks table, including local due times and alarm settings, and enables anonymous read/write access. It also adjusts the earlier signed-in schema if you already created that table.
-3. Run:
+   If `.env` does not exist, copy `.env.example` to create it; otherwise, add the needed values without overwriting existing project keys. The local `.env` is git-ignored. The app also accepts the legacy `VITE_SUPABASE_ANON_KEY` variable. Restart the dev server after changing variables.
+2. In Supabase **Authentication → Providers**, enable **Email**. Sign-in uses the account password first, then requests a separate email OTP. For first-time sign-up, disabling Supabase email confirmations avoids a second confirmation email; the app's OTP still verifies the address before granting access. If you leave confirmations enabled, configure Supabase Auth SMTP and make the **Confirm signup** template display `{{ .Token }}`.
+3. Add these server-only variables to your local `.env` and deployment environment (the names are also listed in `.env.example`):
+   - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+   - `MFA_OTP_SECRET`: generate a random secret with `openssl rand -hex 32`.
+   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and optionally `SMTP_FROM_NAME`.
+
+   Never prefix these server values with `VITE_`, commit their real values, or expose them in browser code. If Supabase email confirmations are enabled, users first confirm new accounts with Supabase's signup email, then complete the app's sign-in OTP. Disabling Supabase email confirmations avoids sending two codes during first-time sign-up; the app OTP still verifies the email and is required before access.
+4. Run the latest [`supabase/schema.sql`](./supabase/schema.sql) in Supabase **SQL Editor**. It creates the OTP challenge tables and updates RLS so app data is inaccessible until the current Supabase session passes email OTP. Codes expire in 10 minutes, allow at most five attempts, and successful verification lasts 12 hours.
+5. Create the first admin account:
+   - Sign up and complete email OTP with your admin email.
+   - In Supabase SQL Editor, run:
+
+     ```sql
+     update public.profiles
+     set role = 'admin', status = 'approved'
+     where email = 'your-admin@example.com';
+     ```
+
+   After that, sign in with the admin password, complete email OTP, and use the **Admin** button to manage users: approve, reject, suspend, change roles, or delete an account. Deleting an account permanently removes its private personal-system data. The shared task list is not owned by an individual account.
+6. Keep the server variables above configured in Vercel and redeploy. Use `vercel dev` to test the serverless OTP API locally; `npm run dev` starts only the Vite frontend. The service-role key and SMTP credentials must remain server-side.
+
+7. Run the frontend:
 
    ```sh
    npm install
    npm run dev
    ```
 
+The four personal systems sync through Supabase and are private to the signed-in account. Their row-level security policies only allow approved users to read or change their own records.
+
+## Member profiles
+
+Approved users can open **Member profiles** to create and edit a display name,
+profile picture, bio, contact detail, favorite activities, and TikTok profile
+URL. These profile details are visible only to approved, signed-in app members;
+contact information is optional and is shared with those members if entered.
+Profile pictures are stored in a private Supabase Storage bucket and served
+with signed URLs.
+
+Run the latest [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase
+SQL Editor to create the profile table, private picture bucket, and member-only
+policies.
+
 ## Background task alarms
 
 When Daylist is open, alarms play an in-app chime and show a reminder banner; use **Test sound** in the task form to check browser audio and device media volume. Browser notification permission is only needed for OS notifications. Receiving alarms while the app is closed or the phone is locked additionally requires the Web Push and Supabase scheduler setup below. The phone must be powered on and online; Android controls notification sound, Do Not Disturb, and battery restrictions, which this app cannot override.
+
+Alarms follow the browser/device's local clock. The task form shows the detected
+time zone, in-app timers re-check the clock every 15 seconds (including after
+the tab wakes or the time zone/DST changes), and the time zone is stored with
+the push subscription so the closed-app scheduler uses the same clock. If the
+device time zone changes while the app is closed, reopen the app once to refresh
+the saved zone. The website/PWA cannot create an alarm in the phone's Clock app
+or bypass silent/Do Not Disturb mode; it can only schedule web notifications.
+
+### Native Android alarms
+
+In the installed Android app, enabling Alarm schedules a **one-time local
+alarm** for the task's date and time. It uses Android's exact alarm service and
+does not need internet access when it rings. The app asks for notification
+permission and exact-alarm access when needed. Editing the task reschedules the
+alarm; disabling, completing, or deleting the task cancels it. The website/PWA
+and iOS continue to use web reminders and cannot schedule local Android alarms.
+
+To run the native Android app, install Android Studio with its Android SDK and
+JDK, and use Node.js 24 or newer. From this project directory run:
+
+```sh
+npm run android:sync
+npm run android:open
+```
+
+In Android Studio, select a device or emulator and run the app. Tasks must be
+saved from the native Android app for it to schedule a local alarm; alarms
+created on the website are not copied to the Android app.
+
+### What the browser can and cannot do
+
+| Situation | Result |
+| --- | --- |
+| App open | In-app chime and reminder banner. |
+| App closed or screen locked, phone online | Web Push notification, usually within one minute. |
+| Phone offline or powered off at the alarm time | Web Push is queued for `PUSH_TTL_SECONDS` and delivered after the phone reconnects; it arrives late. A local Android alarm rings offline while the phone is on. No phone alarm can ring while the phone is powered off. |
+| Android alarm while screen is locked | The local alarm posts a high-priority, audible notification. Allow notifications and exact alarms, and check Android's alarm volume, notification channel, and Do Not Disturb settings. |
+| Alarm while offline on website/PWA or iOS | The website cannot deliver a web reminder without a connection. |
+| Silent mode, Do Not Disturb, notification sound, battery saver | Controlled by the phone's OS, not by the app. |
+
+On Android, local alarms use the Android app's **Task alarms** notification
+channel; allow it to make a sound and check alarm volume and Do Not Disturb.
+Web Push notifications still depend on the browser and internet access. Use
+**Test notification** in the task form to confirm web-push delivery.
 
 To configure push delivery:
 
@@ -63,12 +149,17 @@ To configure push delivery:
    - `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`: the generated key pair.
    - `VAPID_SUBJECT`: a contact such as `mailto:you@example.com`.
    - `PUSH_CRON_SECRET`: generate a random secret with `openssl rand -hex 32`.
-3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor to add the private push-subscription table and reminder fields.
+   - `PUSH_TTL_SECONDS` (optional): how long the push service keeps an undelivered reminder for an offline phone. Defaults to `21600` (6 hours).
+3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor to add the private push-subscription table, reminder fields, and the per-device time zone used by the scheduler.
 4. In Supabase **Vault**, create secrets named `daylist_push_url` (value: `https://YOUR-VERCEL-DOMAIN.vercel.app/api/send-reminders`) and `daylist_push_cron_secret` (value: the same `PUSH_CRON_SECRET` used in Vercel). Then run [`supabase/push-scheduler.sql`](./supabase/push-scheduler.sql) **once** in Supabase SQL Editor. Ensure `pg_cron`, `pg_net`, and Vault are enabled for the project. Add secrets through Vault rather than putting their values in the SQL script.
 5. Open the deployed app on the phone, allow notifications, then create or edit and save alarms. Existing alarms need to be edited and saved once so they are assigned to this phone.
 
 Push delivery is checked once per minute. For sound, enable notifications for the installed app/Chrome in Android settings and check notification volume and Do Not Disturb. If a notification still does not arrive, verify the Vercel environment variables and Supabase Cron job run history.
 
-## Public task list warning
+## Access control notes
 
-No-login access means there is no way to identify or separate users. Anyone who can reach the app or use its public Supabase key can read, add, change, or delete every task in this table. Do not store private or sensitive information here. The Publishable key is intended for browser use; never put a Supabase **Secret** or legacy **service_role** key in a `VITE_` variable or browser code. Do not share your database connection string because it contains database credentials.
+- Sign-in requires the account password and then a server-sent email OTP. RLS and admin APIs reject sessions until that OTP is verified; verification expires after 12 hours.
+- New sign-ups are created with `pending` status and cannot access tasks until an admin approves them.
+- Approved users can read/add/edit/delete tasks in the shared list (same shared workspace model as before, but now gated).
+- The Publishable key is intended for browser use; never put a Supabase **Secret** or legacy **service_role** key in a `VITE_` variable or browser code. Do not share your database connection string because it contains database credentials.
+- For real per-user private task lists, tasks would also need an owner (`user_id`) and per-user RLS policies (not included in this change).
