@@ -1306,6 +1306,15 @@ function App() {
               <button type="button" className="auth-switch-button" onClick={() => { setAuthMode((m) => m === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>
                 {authMode === 'signin' ? 'Sign up' : 'Sign in'}
               </button>
+              {authMode === 'signin' && (
+                <button
+                  type="button"
+                  className="auth-switch-button auth-admin-switch"
+                  onClick={() => { setAuthMode('admin'); setAuthMessage(''); setAppError('') }}
+                >
+                  Admin sign in
+                </button>
+              )}
             </p>
           )}
         </section>

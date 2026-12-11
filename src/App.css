@@ -3335,6 +3335,22 @@ html[data-theme="red"] body {
   text-underline-offset: 2px;
 }
 
+.auth-admin-switch {
+  display: inline-flex;
+  padding: 6px 11px;
+  color: #a3545f;
+  text-decoration: none;
+  border: 1px solid #f1dfe1;
+  border-radius: 999px;
+  background: #fff6f6;
+}
+
+.auth-admin-switch:hover {
+  color: #913f4a;
+  border-color: #e8c6ca;
+  background: #ffedef;
+}
+
 .status-pill-row {
   display: flex;
   align-items: center;
