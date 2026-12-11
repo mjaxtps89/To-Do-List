@@ -198,6 +198,8 @@ function Icon({ name, size = 18 }) {
     close: <path d="m18 6-12 12M6 6l12 12" />,
     edit: <><path d="m15 5 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Z" /></>,
     install: <><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></>,
+    admin: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 8v6m-3-3h6" /></>,
+    logout: <><path d="M10 17l5-5-5-5" /><path d="M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></>,
     trash: <><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6" /><path d="M10 11v5m4-5v5" /></>,
     moon: <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z" />,
     sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></>,
@@ -1304,19 +1306,6 @@ function App() {
               <button type="button" className="auth-switch-button" onClick={() => { setAuthMode((m) => m === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>
                 {authMode === 'signin' ? 'Sign up' : 'Sign in'}
               </button>
-              {authMode === 'signin' && (
-                <button
-                  type="button"
-                  className="auth-switch-button auth-admin-switch"
-                  onClick={() => {
-                    setAuthMode('admin')
-                    setAuthForm((current) => ({ ...current, username: current.username || 'zmyujatawng' }))
-                    setAuthMessage('')
-                  }}
-                >
-                  Admin sign in
-                </button>
-              )}
             </p>
           )}
         </section>
@@ -1513,9 +1502,15 @@ function App() {
               </button>
             )}
             {profile?.role === 'admin' && (
-              <button className="install-button" type="button" onClick={openAdmin}>Admin</button>
+              <button className="install-button" type="button" onClick={openAdmin} aria-label="Open admin portal" title="Admin portal">
+                <Icon name="admin" size={16} />
+                <span>Admin</span>
+              </button>
             )}
-            <button className="install-button signout-button" type="button" onClick={handleSignOut}>Sign out</button>
+            <button className="install-button signout-button" type="button" onClick={handleSignOut} aria-label="Sign out" title="Sign out">
+              <Icon name="logout" size={16} />
+              <span>Sign out</span>
+            </button>
           </div>
         </header>
 

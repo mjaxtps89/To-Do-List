@@ -365,9 +365,142 @@ create table if not exists public.budget_entries (
   amount numeric(12, 2) not null check (amount > 0),
   category text not null,
   description text not null default '',
+  source text not null default '',
   spent_on date not null default current_date,
+  currency text not null default 'MMK',
   created_at timestamptz not null default now()
 );
+
+alter table public.budget_entries
+  add column if not exists title text not null default '',
+  add column if not exists subcategory text not null default '',
+  add column if not exists source text not null default '',
+  add column if not exists payment_method text not null default '',
+  add column if not exists tags text[] not null default '{}',
+  add column if not exists currency text not null default 'USD';
+
+update public.budget_entries
+set title = coalesce(nullif(title, ''), nullif(description, ''), category)
+where title = '';
+
+alter table public.budget_entries
+  alter column currency set default 'MMK';
+create index if not exists budget_entries_user_spent_on_idx
+  on public.budget_entries (user_id, spent_on desc);
+
+create table if not exists public.budget_categories (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('income', 'expense')),
+  name text not null check (length(btrim(name)) between 1 and 60),
+  parent_name text not null default '',
+  icon text not null default '',
+  color text not null default '#6486b2',
+  enabled boolean not null default true,
+  is_default boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (user_id, kind, parent_name, name)
+);
+
+create or replace function public.budget_category_rename_children()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.name is distinct from new.name and old.parent_name = '' then
+    update public.budget_categories
+    set parent_name = new.name
+    where user_id = new.user_id
+      and kind = new.kind
+      and parent_name = old.name;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists budget_category_rename_children on public.budget_categories;
+create trigger budget_category_rename_children
+after update of name on public.budget_categories
+for each row execute function public.budget_category_rename_children();
+revoke all on function public.budget_category_rename_children() from public, anon, authenticated;
+
+create table if not exists public.budget_monthly_limits (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  category text not null,
+  month_start date not null,
+  amount numeric(12, 2) not null check (amount > 0),
+  currency text not null default 'MMK',
+  created_at timestamptz not null default now(),
+  constraint budget_monthly_limits_user_category_month_currency_key
+    unique (user_id, category, month_start, currency)
+);
+
+alter table public.budget_monthly_limits
+  add column if not exists currency text not null default 'USD';
+alter table public.budget_monthly_limits
+  alter column currency set default 'MMK';
+alter table public.budget_monthly_limits
+  drop constraint if exists budget_monthly_limits_user_id_category_month_start_key;
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conrelid = 'public.budget_monthly_limits'::regclass
+      and conname = 'budget_monthly_limits_user_category_month_currency_key'
+  ) then
+    alter table public.budget_monthly_limits
+      add constraint budget_monthly_limits_user_category_month_currency_key
+      unique (user_id, category, month_start, currency);
+  end if;
+end $$;
+
+create table if not exists public.budget_savings_goals (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  target_amount numeric(12, 2) not null check (target_amount > 0),
+  saved_amount numeric(12, 2) not null default 0 check (saved_amount >= 0),
+  target_date date,
+  currency text not null default 'MMK',
+  created_at timestamptz not null default now()
+);
+
+alter table public.budget_savings_goals
+  add column if not exists currency text not null default 'USD';
+alter table public.budget_savings_goals
+  alter column currency set default 'MMK';
+
+create table if not exists public.budget_recurring (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('income', 'expense')),
+  amount numeric(12, 2) not null check (amount > 0),
+  category text not null,
+  description text not null default '',
+  source text not null default '',
+  frequency text not null check (frequency in ('weekly', 'monthly', 'yearly')),
+  next_due_on date not null,
+  active boolean not null default true,
+  currency text not null default 'MMK',
+  created_at timestamptz not null default now()
+);
+
+alter table public.budget_recurring
+  add column if not exists title text not null default '',
+  add column if not exists subcategory text not null default '',
+  add column if not exists source text not null default '',
+  add column if not exists payment_method text not null default '',
+  add column if not exists tags text[] not null default '{}',
+  add column if not exists currency text not null default 'USD';
+alter table public.budget_recurring
+  alter column currency set default 'MMK';
+create index if not exists budget_recurring_due_idx
+  on public.budget_recurring (user_id, next_due_on)
+  where active;
 
 create table if not exists public.calendar_events (
   id uuid primary key default gen_random_uuid(),
@@ -397,14 +530,24 @@ create table if not exists public.flashcards (
   created_at timestamptz not null default now()
 );
 
-grant select, insert, update, delete on public.budget_entries, public.calendar_events, public.notes, public.flashcards to authenticated;
+grant select, insert, update, delete on public.budget_entries, public.budget_categories, public.calendar_events, public.notes, public.flashcards to authenticated;
+grant select, insert, update, delete on public.budget_monthly_limits, public.budget_savings_goals, public.budget_recurring to authenticated;
 
 do $$
 declare
   table_name text;
   policy_name text;
 begin
-  foreach table_name in array array['budget_entries', 'calendar_events', 'notes', 'flashcards']
+  foreach table_name in array array[
+    'budget_entries',
+    'budget_categories',
+    'budget_monthly_limits',
+    'budget_savings_goals',
+    'budget_recurring',
+    'calendar_events',
+    'notes',
+    'flashcards'
+  ]
   loop
     policy_name := 'Users can manage own ' || table_name;
     execute format('alter table public.%I enable row level security', table_name);
@@ -415,3 +558,60 @@ begin
     );
   end loop;
 end $$;
+
+drop function if exists public.process_due_budget_recurring();
+create function public.process_due_budget_recurring()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  schedule public.budget_recurring%rowtype;
+  due_on date;
+  catch_up_count integer;
+begin
+  if auth.uid() is null or not public.is_approved() then
+    raise exception 'Approved sign-in required';
+  end if;
+
+  for schedule in
+    select *
+    from public.budget_recurring
+    where user_id = auth.uid()
+      and active
+      and next_due_on <= current_date
+    for update
+  loop
+    due_on := schedule.next_due_on;
+    catch_up_count := 0;
+
+    while due_on <= current_date and catch_up_count < 120 loop
+      insert into public.budget_entries (
+        user_id, kind, amount, category, subcategory, title, description, source,
+        payment_method, tags, currency, spent_on
+      )
+      values (
+        schedule.user_id, schedule.kind, schedule.amount, schedule.category,
+        schedule.subcategory, coalesce(nullif(schedule.title, ''), nullif(schedule.description, ''), schedule.category),
+        schedule.description, schedule.source, schedule.payment_method, schedule.tags, schedule.currency, due_on
+      );
+
+      due_on := case schedule.frequency
+        when 'weekly' then (due_on + interval '1 week')::date
+        when 'monthly' then (due_on + interval '1 month')::date
+        else (due_on + interval '1 year')::date
+      end;
+      catch_up_count := catch_up_count + 1;
+    end loop;
+
+    update public.budget_recurring
+    set next_due_on = due_on
+    where id = schedule.id;
+  end loop;
+
+end;
+$$;
+
+revoke all on function public.process_due_budget_recurring() from public, anon;
+grant execute on function public.process_due_budget_recurring() to authenticated;

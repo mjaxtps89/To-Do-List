@@ -69,6 +69,24 @@ The installed PWA also exposes long-press shortcuts for **Add task** and
 
 The four personal systems sync through Supabase and are private to the signed-in account. Their row-level security policies only allow approved users to read or change their own records.
 
+## Budget Tracker
+
+The Budget Tracker stores income and expenses in Supabase. Phase 1 includes an
+MMK-default dashboard with date filters, income/expense comparisons, customizable
+income and expense categories with subcategories, searchable and sortable
+transaction history, monthly category budgets, savings goals, recurring
+transactions, and CSV export. Categories and transactions are private to each
+approved account; deleting a custom category leaves historical transaction
+labels intact.
+
+Run the latest `supabase/schema.sql` to add the category table and transaction
+fields. Existing transaction amounts are preserved as USD; new transactions
+default to MMK. The dashboard keeps currencies separate and does not convert
+between them. Recurring entries are processed when an approved user opens the
+tracker, with missed occurrences recorded against their scheduled dates.
+Accounts, bills, debts, currency conversion, and AI features are not part of
+this phase.
+
 ## Member profiles
 
 Approved users can open **Member profiles** to create and edit a display name,
