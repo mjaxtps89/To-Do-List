@@ -947,6 +947,9 @@ function App() {
             password: authForm.password,
           }),
         })
+        if (!response.headers.get('content-type')?.includes('application/json')) {
+          throw new Error('Admin sign-in service is unavailable. Run with Vercel dev or deploy the latest server routes.')
+        }
         const result = await response.json()
         if (!response.ok || !result.session) {
           throw new Error(result.error || 'Could not sign in to the admin account.')

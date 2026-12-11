@@ -65,6 +65,8 @@ The installed PWA also exposes long-press shortcuts for **Add task** and
    npm run dev
    ```
 
+   `npm run dev` starts Vite only. To test the server-side admin sign-in endpoint locally, use `npx vercel dev` with the server environment variables configured.
+
 The four personal systems sync through Supabase and are private to the signed-in account. Their row-level security policies only allow approved users to read or change their own records.
 
 ## Member profiles
