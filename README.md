@@ -42,16 +42,11 @@ The installed PWA also exposes long-press shortcuts for **Add task** and
    ```
 
    If `.env` does not exist, copy `.env.example` to create it; otherwise, add the needed values without overwriting existing project keys. The local `.env` is git-ignored. The app also accepts the legacy `VITE_SUPABASE_ANON_KEY` variable. Restart the dev server after changing variables.
-2. In Supabase **Authentication → Providers**, enable **Email**. Sign-in uses the account password first, then requests a separate email OTP. For first-time sign-up, disabling Supabase email confirmations avoids a second confirmation email; the app's OTP still verifies the address before granting access. If you leave confirmations enabled, configure Supabase Auth SMTP and make the **Confirm signup** template display `{{ .Token }}`.
-3. Add these server-only variables to your local `.env` and deployment environment (the names are also listed in `.env.example`):
-   - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
-   - `MFA_OTP_SECRET`: generate a random secret with `openssl rand -hex 32`.
-   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and optionally `SMTP_FROM_NAME`.
-
-   Never prefix these server values with `VITE_`, commit their real values, or expose them in browser code. If Supabase email confirmations are enabled, users first confirm new accounts with Supabase's signup email, then complete the app's sign-in OTP. Disabling Supabase email confirmations avoids sending two codes during first-time sign-up; the app OTP still verifies the email and is required before access.
-4. Run the latest [`supabase/schema.sql`](./supabase/schema.sql) in Supabase **SQL Editor**. It creates the OTP challenge tables and updates RLS so app data is inaccessible until the current Supabase session passes email OTP. Codes expire in 10 minutes, allow at most five attempts, and successful verification lasts 12 hours.
+2. In Supabase **Authentication → Providers**, enable **Email** and turn off **Confirm email** to use password-only signup and login without verification emails or OTP. New accounts are saved in Supabase Auth and get a corresponding `public.profiles` row automatically; they remain pending until an admin approves them.
+3. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as server-only variables in your local `.env` and Vercel for push reminders and admin account management. These are not needed by the browser login form. Never prefix the service-role key with `VITE_`, commit it, or expose it in browser code. No SMTP settings or email provider are needed.
+4. Run the latest [`supabase/schema.sql`](./supabase/schema.sql) in Supabase **SQL Editor**. It creates/updates the app tables and enforces row-level security for approved users. It also removes the old email OTP tables and functions.
 5. Create the first admin account:
-   - Sign up and complete email OTP with your admin email.
+   - Sign up with your admin email and password.
    - In Supabase SQL Editor, run:
 
      ```sql
@@ -60,8 +55,8 @@ The installed PWA also exposes long-press shortcuts for **Add task** and
      where email = 'your-admin@example.com';
      ```
 
-   After that, sign in with the admin password, complete email OTP, and use the **Admin** button to manage users: approve, reject, suspend, change roles, or delete an account. Deleting an account permanently removes its private personal-system data. The shared task list is not owned by an individual account.
-6. Keep the server variables above configured in Vercel and redeploy. Use `vercel dev` to test the serverless OTP API locally; `npm run dev` starts only the Vite frontend. The service-role key and SMTP credentials must remain server-side.
+   After that, sign in with the admin password and use the **Admin** button to manage users: approve, reject, suspend, change roles, or delete an account. Deleting an account permanently removes its private personal-system data. The shared task list is not owned by an individual account.
+6. Keep the server variables above configured in Vercel for server-side push and admin features. The service-role key must remain server-side.
 
 7. Run the frontend:
 
@@ -158,7 +153,7 @@ Push delivery is checked once per minute. For sound, enable notifications for th
 
 ## Access control notes
 
-- Sign-in requires the account password and then a server-sent email OTP. RLS and admin APIs reject sessions until that OTP is verified; verification expires after 12 hours.
+- Sign-in uses the Supabase email and password. New accounts remain pending until an admin approves them. Supabase Auth creates the account record, and a database trigger creates its matching profile row.
 - New sign-ups are created with `pending` status and cannot access tasks until an admin approves them.
 - Approved users can read/add/edit/delete tasks in the shared list (same shared workspace model as before, but now gated).
 - The Publishable key is intended for browser use; never put a Supabase **Secret** or legacy **service_role** key in a `VITE_` variable or browser code. Do not share your database connection string because it contains database credentials.

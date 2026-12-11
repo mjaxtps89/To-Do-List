@@ -16,7 +16,6 @@
     "@capacitor/android": "^9.1.1",
     "@capacitor/core": "^9.1.1",
     "@supabase/supabase-js": "^2.120.0",
-    "nodemailer": "^10.6.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "web-push": "^4.0.0"

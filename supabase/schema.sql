@@ -137,168 +137,6 @@ create trigger protect_last_approved_admin
 before update or delete on public.profiles
 for each row execute function public.prevent_last_approved_admin_removal();
 
--- A verified record is bound to the Supabase auth session, not just the user.
-create table if not exists public.email_otp_challenges (
-  session_id uuid primary key,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  code_hash text not null,
-  created_at timestamptz not null default now(),
-  expires_at timestamptz not null,
-  attempts integer not null default 0 check (attempts between 0 and 5)
-);
-
-create table if not exists public.email_otp_requests (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  requested_at timestamptz not null default now()
-);
-
-create index if not exists email_otp_requests_user_time_idx
-  on public.email_otp_requests (user_id, requested_at desc);
-
-create table if not exists public.mfa_verified_sessions (
-  session_id uuid primary key,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  verified_at timestamptz not null default now(),
-  expires_at timestamptz not null
-);
-
-alter table public.email_otp_challenges enable row level security;
-alter table public.email_otp_requests enable row level security;
-alter table public.mfa_verified_sessions enable row level security;
-revoke all on public.email_otp_challenges, public.email_otp_requests, public.mfa_verified_sessions
-  from public, anon, authenticated;
-grant all on public.email_otp_challenges, public.email_otp_requests, public.mfa_verified_sessions
-  to service_role;
-
-create or replace function public.create_email_otp_challenge(
-  p_user_id uuid,
-  p_session_id uuid,
-  p_code_hash text
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  latest_request timestamptz;
-  oldest_request timestamptz;
-  request_count integer;
-  retry_seconds integer;
-begin
-  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
-
-  if exists (
-    select 1 from public.mfa_verified_sessions
-    where session_id = p_session_id and user_id = p_user_id and expires_at > now()
-  ) then
-    return jsonb_build_object('allowed', false, 'verified', true, 'retry_after', 0);
-  end if;
-
-  delete from public.email_otp_requests where requested_at < now() - interval '1 hour';
-  delete from public.email_otp_challenges where expires_at < now() - interval '1 day';
-  delete from public.mfa_verified_sessions where expires_at < now() - interval '1 day';
-
-  select count(*)::integer, min(requested_at), max(requested_at)
-  into request_count, oldest_request, latest_request
-  from public.email_otp_requests
-  where user_id = p_user_id and requested_at >= now() - interval '15 minutes';
-
-  if latest_request > now() - interval '60 seconds' then
-    retry_seconds := greatest(1, ceil(extract(epoch from (latest_request + interval '60 seconds' - now())))::integer);
-    return jsonb_build_object('allowed', false, 'retry_after', retry_seconds);
-  end if;
-
-  if request_count >= 5 then
-    retry_seconds := greatest(1, ceil(extract(epoch from (oldest_request + interval '15 minutes' - now())))::integer);
-    return jsonb_build_object('allowed', false, 'retry_after', retry_seconds);
-  end if;
-
-  insert into public.email_otp_requests (user_id) values (p_user_id);
-  insert into public.email_otp_challenges (session_id, user_id, code_hash, expires_at, attempts)
-  values (p_session_id, p_user_id, p_code_hash, now() + interval '10 minutes', 0)
-  on conflict (session_id) do update
-  set user_id = excluded.user_id,
-      code_hash = excluded.code_hash,
-      created_at = now(),
-      expires_at = excluded.expires_at,
-      attempts = 0;
-
-  return jsonb_build_object('allowed', true, 'retry_after', 0);
-end;
-$$;
-
-create or replace function public.complete_email_otp_challenge(
-  p_user_id uuid,
-  p_session_id uuid,
-  p_code_valid boolean,
-  p_code_hash text
-)
-returns text
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  challenge public.email_otp_challenges%rowtype;
-begin
-  select * into challenge
-  from public.email_otp_challenges
-  where session_id = p_session_id and user_id = p_user_id
-  for update;
-
-  if not found then return 'invalid'; end if;
-  if challenge.expires_at <= now() then
-    delete from public.email_otp_challenges where session_id = p_session_id;
-    return 'expired';
-  end if;
-  if challenge.attempts >= 5 then
-    delete from public.email_otp_challenges where session_id = p_session_id;
-    return 'locked';
-  end if;
-  if not p_code_valid or challenge.code_hash <> p_code_hash then
-    update public.email_otp_challenges
-    set attempts = attempts + 1
-    where session_id = p_session_id;
-    return 'invalid';
-  end if;
-
-  insert into public.mfa_verified_sessions (session_id, user_id, expires_at)
-  values (p_session_id, p_user_id, now() + interval '12 hours')
-  on conflict (session_id) do update
-  set user_id = excluded.user_id,
-      verified_at = now(),
-      expires_at = excluded.expires_at;
-
-  delete from public.email_otp_challenges where session_id = p_session_id;
-  return 'verified';
-end;
-$$;
-
-revoke all on function public.create_email_otp_challenge(uuid, uuid, text) from public, anon, authenticated;
-revoke all on function public.complete_email_otp_challenge(uuid, uuid, boolean, text) from public, anon, authenticated;
-grant execute on function public.create_email_otp_challenge(uuid, uuid, text) to service_role;
-grant execute on function public.complete_email_otp_challenge(uuid, uuid, boolean, text) to service_role;
-
-create or replace function public.is_mfa_verified()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select exists (
-    select 1 from public.mfa_verified_sessions
-    where user_id = auth.uid()
-      and session_id = nullif(auth.jwt() ->> 'session_id', '')::uuid
-      and expires_at > now()
-  );
-$$;
-
-revoke all on function public.is_mfa_verified() from public, anon;
-grant execute on function public.is_mfa_verified() to authenticated, service_role;
-
 -- Helper: true when the current user is an approved admin.
 create or replace function public.is_admin()
 returns boolean
@@ -310,7 +148,7 @@ as $$
   select exists (
     select 1 from public.profiles
     where id = auth.uid() and role = 'admin' and status = 'approved'
-  ) and public.is_mfa_verified();
+  );
 $$;
 
 -- Helper: true when the current user is approved.
@@ -324,8 +162,15 @@ as $$
   select exists (
     select 1 from public.profiles
     where id = auth.uid() and status = 'approved'
-  ) and public.is_mfa_verified();
+  );
 $$;
+
+drop function if exists public.is_mfa_verified();
+drop function if exists public.create_email_otp_challenge(uuid, uuid, text);
+drop function if exists public.complete_email_otp_challenge(uuid, uuid, boolean, text);
+drop table if exists public.email_otp_challenges;
+drop table if exists public.email_otp_requests;
+drop table if exists public.mfa_verified_sessions;
 
 drop policy if exists "Approved members can view member profiles" on public.user_profiles;
 create policy "Approved members can view member profiles"

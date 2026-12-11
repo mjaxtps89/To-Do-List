@@ -284,18 +284,9 @@ function App() {
   const [profileLoadAttempt, setProfileLoadAttempt] = useState(0)
   const [authLoading, setAuthLoading] = useState(Boolean(supabase))
   const [authMode, setAuthMode] = useState('signin')
-  const [authStep, setAuthStep] = useState('credentials')
   const [authForm, setAuthForm] = useState({ email: '', password: '' })
-  const [otpCode, setOtpCode] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
   const [authMessage, setAuthMessage] = useState('')
-  const [mfaStatus, setMfaStatus] = useState('signed-out')
-  const [mfaOtpSent, setMfaOtpSent] = useState(false)
-  const [mfaOtpCode, setMfaOtpCode] = useState('')
-  const [mfaBusy, setMfaBusy] = useState(false)
-  const [mfaError, setMfaError] = useState('')
-  const [mfaMessage, setMfaMessage] = useState('')
-  const [mfaCheckAttempt, setMfaCheckAttempt] = useState(0)
   const [adminUsers, setAdminUsers] = useState([])
   const [adminLoading, setAdminLoading] = useState(false)
   const [adminError, setAdminError] = useState('')
@@ -327,6 +318,8 @@ function App() {
     dueTime: '',
     alarmEnabled: false,
   })
+  const sessionUserId = session?.user?.id
+  const sessionUserEmail = session?.user?.email ?? ''
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -383,7 +376,6 @@ function App() {
         if (!isCurrent) return
         if (error) console.error('Could not read session:', error)
         setSession(data.session ?? null)
-        setMfaStatus(data.session ? 'checking' : 'signed-out')
       } finally {
         if (isCurrent) setAuthLoading(false)
       }
@@ -392,12 +384,15 @@ function App() {
     loadSession()
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
-      setMfaStatus(nextSession ? 'checking' : 'signed-out')
-      setMfaOtpSent(false)
-      setMfaOtpCode('')
-      setMfaError('')
-      setMfaMessage('')
       setAuthLoading(false)
+      if (!nextSession) {
+        setProfile(null)
+        setProfileError('')
+        setTasks([])
+        setTasksLoading(false)
+        setShowAdmin(false)
+        setAdminUsers([])
+      }
     })
 
     return () => {
@@ -408,14 +403,9 @@ function App() {
 
   useEffect(() => {
     if (!supabase) return undefined
-    if (!session?.user) {
-      setProfile(null)
-      setProfileError('')
-      setTasks([])
-      setTasksLoading(false)
-      setShowAdmin(false)
-      return undefined
-    }
+    const userId = sessionUserId
+    const userEmail = sessionUserEmail
+    if (!userId) return undefined
 
     let isCurrent = true
     async function loadProfile() {
@@ -424,7 +414,7 @@ function App() {
       const { data, error } = await supabase
         .from('profiles')
         .select('id, email, role, status')
-        .eq('id', session.user.id)
+        .eq('id', userId)
         .maybeSingle()
 
       if (!isCurrent) return
@@ -436,7 +426,7 @@ function App() {
       if (data) {
         setProfile(data)
       } else {
-        const fallback = { id: session.user.id, email: session.user.email ?? '', role: 'user', status: 'pending' }
+        const fallback = { id: userId, email: userEmail, role: 'user', status: 'pending' }
         const { data: inserted, error: insertError } = await supabase
           .from('profiles')
           .insert(fallback)
@@ -455,55 +445,20 @@ function App() {
 
     loadProfile()
     return () => { isCurrent = false }
-  }, [session?.user?.id, profileLoadAttempt])
-
-  useEffect(() => {
-    if (!session?.access_token) return undefined
-
-    let isCurrent = true
-    async function checkMfaStatus() {
-      setMfaStatus('checking')
-      setMfaError('')
-
-      try {
-        const response = await fetch('/api/auth/otp', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ action: 'status' }),
-        })
-        const result = await response.json()
-        if (!response.ok) throw new Error(result.error || 'Could not check your OTP status.')
-        if (!isCurrent) return
-        setMfaStatus(result.verified ? 'verified' : 'required')
-        setMfaOtpSent(false)
-        setMfaOtpCode('')
-        setMfaMessage('')
-      } catch (error) {
-        if (!isCurrent) return
-        console.error('Could not check OTP verification status:', error)
-        setMfaStatus('error')
-        setMfaError(error.message || 'Could not check your OTP status. Please retry.')
-      }
-    }
-
-    checkMfaStatus()
-    return () => { isCurrent = false }
-  }, [session?.access_token, mfaCheckAttempt])
+  }, [sessionUserId, sessionUserEmail, profileLoadAttempt])
 
   useEffect(() => {
     if (!supabase) return undefined
-    if (!session?.user || mfaStatus !== 'verified' || profile?.status !== 'approved') {
-      setTasks([])
-      setTasksLoading(false)
+    if (!sessionUserId || profile?.status !== 'approved') {
       return undefined
     }
 
     let isCurrent = true
-    setTasksLoading(true)
     async function loadTasks() {
+      // Yield once so the loading state update is not coupled to the effect's render.
+      await Promise.resolve()
+      if (!isCurrent) return
+      setTasksLoading(true)
       try {
         const { data, error } = await supabase
           .from('tasks')
@@ -531,7 +486,7 @@ function App() {
     return () => {
       isCurrent = false
     }
-  }, [session?.user?.id, profile?.status, mfaStatus])
+  }, [sessionUserId, profile?.status])
 
   useEffect(() => {
     if (isAndroidNativeApp()) return undefined
@@ -960,31 +915,14 @@ function App() {
 
     try {
       const email = authForm.email.trim()
-      if (authStep === 'signup-otp') {
-        const { error } = await supabase.auth.verifyOtp({
-          email,
-          token: otpCode.trim(),
-          type: 'signup',
-        })
-        if (error) throw error
-        const { error: signOutError } = await supabase.auth.signOut()
-        if (signOutError) throw signOutError
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email,
-          password: authForm.password,
-        })
-        if (signInError) throw signInError
-        setAuthMessage('')
-      } else if (authMode === 'signup') {
+      if (authMode === 'signup') {
         const { data, error } = await supabase.auth.signUp({
           email,
           password: authForm.password,
         })
         if (error) throw error
         if (!data.session) {
-          setAuthStep('signup-otp')
-          setOtpCode('')
-          setAuthMessage(`We sent an account verification code to ${email}.`)
+          setAuthMessage('Account created, but Supabase email confirmation is enabled. Turn off Confirm email in Supabase Authentication settings to use signup without email verification.')
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -999,79 +937,6 @@ function App() {
       setAuthMessage(error.message || 'Authentication failed. Please try again.')
     } finally {
       setAuthBusy(false)
-    }
-  }
-
-  async function handleResendOtp() {
-    if (!supabase || authBusy) return
-    setAuthBusy(true)
-    setAuthMessage('')
-
-    try {
-      const { error } = await supabase.auth.resend({
-        type: 'signup',
-        email: authForm.email.trim(),
-      })
-      if (error) throw error
-      setAuthMessage(`A new account verification code was sent to ${authForm.email.trim()}.`)
-    } catch (error) {
-      console.error('Could not resend authentication code:', error)
-      setAuthMessage(error.message || 'Could not resend the code. Please try again.')
-    } finally {
-      setAuthBusy(false)
-    }
-  }
-
-  async function handleMfaAction(action) {
-    if (!session?.access_token || mfaBusy) return
-    if (action === 'verify' && !/^\d{6}$/.test(mfaOtpCode)) {
-      setMfaError('Enter the six-digit code from your email.')
-      return
-    }
-
-    setMfaBusy(true)
-    setMfaError('')
-    setMfaMessage('')
-
-    try {
-      const response = await fetch('/api/auth/otp', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action,
-          ...(action === 'verify' ? { code: mfaOtpCode } : {}),
-        }),
-      })
-      const result = await response.json()
-      if (!response.ok) {
-        const cooldown = Number(result.retryAfter)
-        throw new Error(cooldown > 0
-          ? `Please wait ${cooldown} seconds before requesting another code.`
-          : result.error || 'Could not complete OTP verification.')
-      }
-
-      if (action === 'send') {
-        if (result.verified) {
-          setMfaStatus('verified')
-          return
-        }
-        setMfaOtpSent(true)
-        setMfaOtpCode('')
-        setMfaMessage(`A verification code was sent to ${session.user.email}.`)
-      } else {
-        setMfaStatus('verified')
-        setMfaOtpSent(false)
-        setMfaOtpCode('')
-        setMfaMessage('')
-      }
-    } catch (error) {
-      console.error(`Could not ${action} MFA code:`, error)
-      setMfaError(error.message || 'Could not complete OTP verification.')
-    } finally {
-      setMfaBusy(false)
     }
   }
 
@@ -1195,158 +1060,37 @@ function App() {
           <h1>{authMode === 'signin' ? 'Sign in' : 'Sign up'}</h1>
           <p className="auth-lead">
             {authMode === 'signin'
-              ? 'Sign in with your email and password. We’ll ask for an email verification code before opening the app.'
-              : 'Create an account with your email and password. Email verification and admin approval are required before you can use the app.'}
+              ? 'Sign in with your email and password.'
+              : 'Create an account with your email and password. An admin must approve new accounts before app access.'}
           </p>
           <form className="auth-form" onSubmit={handleAuthSubmit}>
-            {authStep === 'credentials' ? (
-              <>
-              <label className="auth-field">
-                <span>Email</span>
-                <input type="email" autoComplete="email" required value={authForm.email} onChange={(e) => setAuthForm((current) => ({ ...current, email: e.target.value }))} placeholder="you@example.com" />
-              </label>
-              <label className="auth-field">
-                <span>Password</span>
-                <input
-                  type="password"
-                  autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
-                  required
-                  minLength={6}
-                  value={authForm.password}
-                  onChange={(e) => setAuthForm((current) => ({ ...current, password: e.target.value }))}
-                  placeholder="At least 6 characters"
-                />
-              </label>
-              </>
-            ) : (
-              <>
-                <label className="auth-field">
-                  <span>Account verification code</span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    required
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="123456"
-                  />
-                </label>
-                <button className="auth-switch-button" type="button" onClick={() => { setAuthStep('credentials'); setOtpCode(''); setAuthMessage('') }}>
-                  Use a different email
-                </button>
-              </>
-            )}
-            {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
-            <button className="auth-submit" type="submit" disabled={authBusy}>
-              {authBusy ? 'Please wait…' : authStep === 'signup-otp' ? 'Verify email' : authMode === 'signin' ? 'Sign in' : 'Create account'}
-            </button>
-            {authStep === 'signup-otp' && (
-              <button className="auth-switch-button" type="button" onClick={handleResendOtp} disabled={authBusy}>
-                Resend verification code
-              </button>
-            )}
-          </form>
-          {authStep === 'credentials' && (
-            <p className="auth-switch">
-              {authMode === 'signin' ? "Don't have an account?" : 'Already have an account?'}
-              <button type="button" className="auth-switch-button" onClick={() => { setAuthMode((m) => m === 'signin' ? 'signup' : 'signin'); setAuthMessage(''); setOtpCode('') }}>
-                {authMode === 'signin' ? 'Sign up' : 'Sign in'}
-              </button>
-            </p>
-          )}
-        </section>
-      </main>
-    )
-  }
-
-  if (mfaStatus === 'checking' || mfaStatus === 'signed-out') {
-    return (
-      <main className="setup-page">
-        <section className="setup-card setup-loading">
-          <div className="brand-mark"><GirlLogo /></div>
-          <p>Checking your verification status…</p>
-        </section>
-      </main>
-    )
-  }
-
-  if (mfaStatus === 'error') {
-    return (
-      <main className="setup-page">
-        <section className="setup-card auth-card">
-          <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
-          <p className="auth-eyebrow">EMAIL VERIFICATION</p>
-          <h1>Could not check OTP</h1>
-          <p className="auth-message" role="alert">{mfaError}</p>
-          <div className="profile-actions">
-            <button className="auth-submit" type="button" onClick={() => setMfaCheckAttempt((attempt) => attempt + 1)}>Try again</button>
-            <button className="auth-submit auth-secondary" type="button" onClick={handleSignOut}>Sign out</button>
-          </div>
-        </section>
-      </main>
-    )
-  }
-
-  if (mfaStatus === 'required') {
-    return (
-      <main className="setup-page">
-        <section className="setup-card auth-card">
-          <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
-          <p className="auth-eyebrow">SECOND-STEP VERIFICATION</p>
-          <h1>Verify it’s you</h1>
-          <p className="auth-lead">
-            {mfaOtpSent
-              ? `Enter the six-digit code sent to ${session.user.email}.`
-              : `Your password is verified. Request a one-time code sent to ${session.user.email} to continue.`}
-          </p>
-          {mfaOtpSent && (
             <label className="auth-field">
-              <span>Email verification code</span>
+              <span>Email</span>
+              <input type="email" autoComplete="email" required value={authForm.email} onChange={(e) => setAuthForm((current) => ({ ...current, email: e.target.value }))} placeholder="you@example.com" />
+            </label>
+            <label className="auth-field">
+              <span>Password</span>
               <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                value={mfaOtpCode}
-                onChange={(event) => setMfaOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="123456"
+                type="password"
+                autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                required
+                minLength={6}
+                value={authForm.password}
+                onChange={(e) => setAuthForm((current) => ({ ...current, password: e.target.value }))}
+                placeholder="At least 6 characters"
               />
             </label>
-          )}
-          {mfaMessage && <p className="auth-message" role="status">{mfaMessage}</p>}
-          {mfaError && <p className="auth-message admin-error" role="alert">{mfaError}</p>}
-          <div className="profile-actions">
-            {!mfaOtpSent ? (
-              <button className="auth-submit" type="button" onClick={() => handleMfaAction('send')} disabled={mfaBusy}>
-                {mfaBusy ? 'Please wait…' : 'Request OTP'}
-              </button>
-            ) : (
-              <>
-                <button className="auth-submit" type="button" onClick={() => handleMfaAction('verify')} disabled={mfaBusy}>
-                  {mfaBusy ? 'Please wait…' : 'Verify and continue'}
-                </button>
-                <button className="auth-switch-button" type="button" onClick={() => handleMfaAction('send')} disabled={mfaBusy}>
-                  Resend code
-                </button>
-              </>
-            )}
-            <button className="auth-submit auth-secondary" type="button" onClick={handleSignOut}>Sign out</button>
-          </div>
-        </section>
-      </main>
-    )
-  }
-
-  if (mfaStatus !== 'verified') {
-    return (
-      <main className="setup-page">
-        <section className="setup-card setup-loading">
-          <div className="brand-mark"><GirlLogo /></div>
-          <p>Loading…</p>
+            {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
+            <button className="auth-submit" type="submit" disabled={authBusy}>
+              {authBusy ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}
+            </button>
+          </form>
+          <p className="auth-switch">
+            {authMode === 'signin' ? "Don't have an account?" : 'Already have an account?'}
+            <button type="button" className="auth-switch-button" onClick={() => { setAuthMode((m) => m === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>
+              {authMode === 'signin' ? 'Sign up' : 'Sign in'}
+            </button>
+          </p>
         </section>
       </main>
     )

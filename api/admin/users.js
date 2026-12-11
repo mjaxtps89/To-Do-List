@@ -1,5 +1,5 @@
 import { getAdminClient, parseBody } from '../../server/push.js'
-import { getAuthenticatedSession, isMfaVerified } from '../../server/auth.js'
+import { getAuthenticatedSession } from '../../server/auth.js'
 
 const userIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const statuses = new Set(['pending', 'approved', 'rejected', 'suspended'])
@@ -38,10 +38,6 @@ export default async function handler(request, response) {
     const supabase = getAdminClient()
     const auth = await getAuthenticatedSession(request, supabase)
     if (!auth) return response.status(401).json({ error: 'Sign in as an admin to manage users.' })
-    if (!auth.passwordVerified) return response.status(403).json({ error: 'Sign in with your password first.' })
-    if (!await isMfaVerified(supabase, auth.user.id, auth.sessionId)) {
-      return response.status(403).json({ error: 'Complete email OTP verification first.' })
-    }
 
     const admin = await requireAdmin(supabase, auth.user.id)
     if (!admin) return response.status(403).json({ error: 'Admin access is required.' })
