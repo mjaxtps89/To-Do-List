@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
+import CalendarWorkspace from './CalendarWorkspace.jsx'
 
 const systemTitles = {
   budget: 'Budget Tracker',
@@ -83,7 +84,6 @@ function WorkspaceTools({ system, userId }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
-  const [selectedDate, setSelectedDate] = useState(localDateString(new Date()))
   const [showAnswer, setShowAnswer] = useState(false)
   const [cardIndex, setCardIndex] = useState(0)
   const [form, setForm] = useState({})
@@ -110,6 +110,10 @@ function WorkspaceTools({ system, userId }) {
 
   useEffect(() => {
     let active = true
+    if (system === 'calendar') {
+      return () => { active = false }
+    }
+
     async function loadRecords() {
       setLoading(true)
       setError('')
@@ -201,21 +205,6 @@ function WorkspaceTools({ system, userId }) {
     return () => { active = false }
   }, [system, userId])
 
-  const monthDays = useMemo(() => {
-    const firstDay = new Date(month.getFullYear(), month.getMonth(), 1)
-    const start = new Date(firstDay)
-    start.setDate(1 - firstDay.getDay())
-    return Array.from({ length: 42 }, (_, index) => {
-      const date = new Date(start)
-      date.setDate(start.getDate() + index)
-      return date
-    })
-  }, [month])
-
-  const monthEvents = records.filter((event) => event.event_date?.startsWith(
-    `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`,
-  ))
-  const selectedEvents = records.filter((event) => event.event_date === selectedDate)
   const currentCard = records[cardIndex]
   const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`
   const monthStart = `${monthKey}-01`
@@ -625,6 +614,8 @@ function WorkspaceTools({ system, userId }) {
     )
   }
 
+  if (system === 'calendar') return <CalendarWorkspace userId={userId} />
+
   return (
     <div className="workspace-tools">
       {system === 'budget' && (
@@ -856,58 +847,6 @@ function WorkspaceTools({ system, userId }) {
               </article>
             ))}</div>}
             <p className="budget-footnote">Due recurring transactions are added automatically when you open this tracker.</p>
-          </section>
-        </>
-      )}
-
-      {system === 'calendar' && (
-        <>
-          {heading('Plan events and keep an eye on what’s ahead.')}
-          <section className="tools-panel calendar-panel">
-            <div className="calendar-toolbar">
-              <button className="cancel-button" type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Previous month">‹</button>
-              <h2>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2>
-              <button className="cancel-button" type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Next month">›</button>
-              <button className="text-button" type="button" onClick={() => { const today = new Date(); setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); setSelectedDate(localDateString(today)) }}>Today</button>
-            </div>
-            <div className="calendar-grid" role="grid" aria-label="Calendar">
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}
-              {monthDays.map((date) => {
-                const dateValue = localDateString(date)
-                const hasEvents = monthEvents.some((event) => event.event_date === dateValue)
-                return (
-                  <button
-                    className={`calendar-day ${date.getMonth() !== month.getMonth() ? 'is-outside' : ''} ${dateValue === selectedDate ? 'is-selected' : ''} ${dateValue === localDateString(new Date()) ? 'is-today' : ''}`}
-                    type="button"
-                    key={dateValue}
-                    onClick={() => setSelectedDate(dateValue)}
-                    aria-label={`${date.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}${hasEvents ? ', has events' : ''}`}
-                  >
-                    {date.getDate()}{hasEvents && <i />}
-                  </button>
-                )
-              })}
-            </div>
-          </section>
-          <section className="tools-panel">
-            <h2>{new Date(`${selectedDate}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
-            <form className="tools-form" onSubmit={(event) => saveRecord(event, {
-              title: form.title.trim(),
-              description: form.description.trim(),
-              event_date: selectedDate,
-              start_time: form.start_time || null,
-            })}>
-              <label>Event<input name="title" required value={form.title || ''} onChange={changeForm} placeholder="Event name" /></label>
-              <label>Time<input name="start_time" type="time" value={form.start_time || ''} onChange={changeForm} /></label>
-              <label className="tools-form-wide">Details<input name="description" value={form.description || ''} onChange={changeForm} placeholder="Optional details" /></label>
-              <button className="save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Add event'}</button>
-            </form>
-            {selectedEvents.length > 0 ? <div className="tools-list">{selectedEvents.map((event) => (
-              <article className="tools-list-row" key={event.id}>
-                <div><strong>{event.title}</strong><span>{event.start_time?.slice(0, 5) || 'All day'}{event.description && ` · ${event.description}`}</span></div>
-                <button className="delete-task" type="button" onClick={() => deleteRecord(event.id)} aria-label={`Delete ${event.title}`}><span aria-hidden="true">×</span></button>
-              </article>
-            ))}</div> : !loading && <p className="tools-empty">Nothing planned for this day yet.</p>}
           </section>
         </>
       )}

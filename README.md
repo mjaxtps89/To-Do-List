@@ -77,6 +77,27 @@ tracker, with missed occurrences recorded against their scheduled dates.
 Accounts, bills, debts, currency conversion, and AI features are not part of
 this phase.
 
+## Calendar
+
+The Calendar includes dashboard, day, week, work-week, month, year, and agenda
+views; event and meeting management; customizable categories; participant and
+attachment links; conflict warnings; drag-to-reschedule; recurring events with
+per-occurrence exceptions; tasks with priorities, deadlines, recurrence, and
+checklists; time blocks; in-app reminders; important dates; and calendar
+preferences. It also supports ICS import/export, CSV reports, browser
+print-to-PDF, and displays recurring budget due dates without creating duplicate
+budget transactions.
+
+Run the latest [`supabase/schema.sql`](./supabase/schema.sql) in Supabase SQL
+Editor before opening the upgraded Calendar. All calendar tables are
+user-scoped and protected by row-level security. In-app reminders and optional
+browser notifications are checked while the Calendar is open; they are not
+guaranteed to arrive when the app is closed. ICS exchange is available, but
+Google/Outlook OAuth synchronization and file uploads are not configured.
+AI scheduling features are intentionally excluded: they require a model
+provider and its own usage limits/credentials, so unlimited token-free AI is
+not available in this app.
+
 ## Member profiles
 
 Approved users can open **Member profiles** to create and edit a display name,

@@ -540,6 +540,157 @@ create table if not exists public.calendar_events (
   created_at timestamptz not null default now()
 );
 
+alter table public.calendar_events
+  add column if not exists end_date date,
+  add column if not exists end_time time,
+  add column if not exists all_day boolean not null default false,
+  add column if not exists category text not null default 'Other',
+  add column if not exists color text not null default '#9b84ea',
+  add column if not exists priority text not null default 'medium',
+  add column if not exists status text not null default 'scheduled',
+  add column if not exists location text not null default '',
+  add column if not exists timezone text not null default 'UTC',
+  add column if not exists recurrence jsonb not null default '{"frequency":"none","interval":1,"weekdays":[]}'::jsonb,
+  add column if not exists reminder_minutes integer[] not null default '{}',
+  add column if not exists series_id uuid,
+  add column if not exists participants jsonb not null default '[]'::jsonb,
+  add column if not exists attachments jsonb not null default '[]'::jsonb,
+  add column if not exists updated_at timestamptz not null default now();
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'calendar_events_priority_check' and conrelid = 'public.calendar_events'::regclass) then
+    alter table public.calendar_events
+      add constraint calendar_events_priority_check
+      check (priority in ('critical', 'high', 'medium', 'low'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'calendar_events_status_check' and conrelid = 'public.calendar_events'::regclass) then
+    alter table public.calendar_events
+      add constraint calendar_events_status_check
+      check (status in ('scheduled', 'confirmed', 'completed', 'cancelled', 'rescheduled'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'calendar_events_end_date_check' and conrelid = 'public.calendar_events'::regclass) then
+    alter table public.calendar_events
+      add constraint calendar_events_end_date_check
+      check (end_date is null or end_date >= event_date);
+  end if;
+end $$;
+
+create table if not exists public.calendar_categories (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  color text not null default '#9b84ea',
+  icon text not null default '',
+  enabled boolean not null default true,
+  is_default boolean not null default false,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  unique (user_id, name)
+);
+
+create table if not exists public.calendar_tasks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  title text not null,
+  description text not null default '',
+  category text not null default 'Personal',
+  start_date date,
+  due_date date,
+  start_time time,
+  estimated_duration_minutes integer,
+  priority text not null default 'medium' check (priority in ('critical', 'high', 'medium', 'low')),
+  status text not null default 'not_started' check (status in ('not_started', 'in_progress', 'on_hold', 'completed', 'cancelled')),
+  checklist jsonb not null default '[]'::jsonb,
+  related_event_id uuid references public.calendar_events(id) on delete set null,
+  recurrence jsonb not null default '{"frequency":"none","interval":1,"weekdays":[]}'::jsonb,
+  reminder_minutes integer[] not null default '{}',
+  assigned_person text not null default '',
+  notes text not null default '',
+  completed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.calendar_reminders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  event_id uuid references public.calendar_events(id) on delete cascade,
+  task_id uuid references public.calendar_tasks(id) on delete cascade,
+  occurrence_date date,
+  minutes_before integer not null default 0 check (minutes_before >= 0),
+  remind_at timestamptz not null,
+  channel text not null default 'in_app' check (channel in ('in_app', 'browser')),
+  status text not null default 'pending' check (status in ('pending', 'snoozed', 'delivered', 'read', 'cancelled')),
+  snoozed_until timestamptz,
+  delivered_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint calendar_reminders_one_target check ((event_id is not null and task_id is null) or (event_id is null and task_id is not null))
+);
+
+create table if not exists public.calendar_time_blocks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  title text not null,
+  description text not null default '',
+  category text not null default 'Personal',
+  start_at timestamptz not null,
+  end_at timestamptz not null,
+  event_id uuid references public.calendar_events(id) on delete set null,
+  task_id uuid references public.calendar_tasks(id) on delete set null,
+  is_break boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (end_at > start_at)
+);
+
+create table if not exists public.calendar_event_exceptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  event_id uuid not null references public.calendar_events(id) on delete cascade,
+  occurrence_date date not null,
+  exception_type text not null check (exception_type in ('cancelled', 'override')),
+  override_data jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  unique (event_id, occurrence_date)
+);
+
+create table if not exists public.calendar_task_exceptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  task_id uuid not null references public.calendar_tasks(id) on delete cascade,
+  occurrence_date date not null,
+  exception_type text not null check (exception_type in ('cancelled', 'override')),
+  override_data jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  unique (task_id, occurrence_date)
+);
+
+create table if not exists public.calendar_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  first_day_of_week integer not null default 0 check (first_day_of_week between 0 and 6),
+  default_view text not null default 'month' check (default_view in ('day', 'week', 'workweek', 'month', 'year', 'agenda')),
+  time_format text not null default '12h' check (time_format in ('12h', '24h')),
+  timezone text not null default 'UTC',
+  default_event_duration integer not null default 60 check (default_event_duration between 5 and 1440),
+  default_reminder_minutes integer not null default 15 check (default_reminder_minutes >= 0),
+  show_weekends boolean not null default true,
+  working_hours_start time not null default '09:00',
+  working_hours_end time not null default '17:00',
+  theme text not null default 'system' check (theme in ('light', 'dark', 'system')),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists calendar_events_user_date_idx
+  on public.calendar_events (user_id, event_date);
+create index if not exists calendar_tasks_user_due_idx
+  on public.calendar_tasks (user_id, due_date, status);
+create index if not exists calendar_reminders_user_due_idx
+  on public.calendar_reminders (user_id, remind_at)
+  where status in ('pending', 'snoozed');
+create index if not exists calendar_time_blocks_user_start_idx
+  on public.calendar_time_blocks (user_id, start_at);
+
 create table if not exists public.notes (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -558,7 +709,7 @@ create table if not exists public.flashcards (
   created_at timestamptz not null default now()
 );
 
-grant select, insert, update, delete on public.budget_entries, public.budget_categories, public.calendar_events, public.notes, public.flashcards to authenticated;
+grant select, insert, update, delete on public.budget_entries, public.budget_categories, public.calendar_events, public.calendar_categories, public.calendar_tasks, public.calendar_reminders, public.calendar_time_blocks, public.calendar_event_exceptions, public.calendar_task_exceptions, public.calendar_settings, public.notes, public.flashcards to authenticated;
 grant select, insert, update, delete on public.budget_monthly_limits, public.budget_savings_goals, public.budget_recurring to authenticated;
 
 do $$
@@ -573,6 +724,13 @@ begin
     'budget_savings_goals',
     'budget_recurring',
     'calendar_events',
+    'calendar_categories',
+    'calendar_tasks',
+    'calendar_reminders',
+    'calendar_time_blocks',
+    'calendar_event_exceptions',
+    'calendar_task_exceptions',
+    'calendar_settings',
     'notes',
     'flashcards'
   ]
