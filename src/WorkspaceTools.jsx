@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import CalendarWorkspace from './CalendarWorkspace.jsx'
+
+const NotepadWorkspace = lazy(() => import('./NotepadWorkspace.jsx'))
+const FlashcardWorkspace = lazy(() => import('./FlashcardWorkspace.jsx'))
 
 const systemTitles = {
   budget: 'Budget Tracker',
@@ -84,8 +87,6 @@ function WorkspaceTools({ system, userId }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
-  const [showAnswer, setShowAnswer] = useState(false)
-  const [cardIndex, setCardIndex] = useState(0)
   const [form, setForm] = useState({})
   const [budgetLimits, setBudgetLimits] = useState([])
   const [savingsGoals, setSavingsGoals] = useState([])
@@ -110,7 +111,7 @@ function WorkspaceTools({ system, userId }) {
 
   useEffect(() => {
     let active = true
-    if (system === 'calendar') {
+    if (system === 'calendar' || system === 'notepad' || system === 'flashcards') {
       return () => { active = false }
     }
 
@@ -205,7 +206,6 @@ function WorkspaceTools({ system, userId }) {
     return () => { active = false }
   }, [system, userId])
 
-  const currentCard = records[cardIndex]
   const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`
   const monthStart = `${monthKey}-01`
   const currencyRecords = records.filter((entry) => (entry.currency || 'USD') === dashboardCurrency)
@@ -346,10 +346,6 @@ function WorkspaceTools({ system, userId }) {
           setBudgetEditingId(null)
           setTransactionPage(1)
         }
-        if (system === 'flashcards') {
-          setCardIndex(0)
-          setShowAnswer(false)
-        }
       }
     } catch (saveError) {
       console.error(`Could not save ${system} record:`, saveError)
@@ -367,10 +363,6 @@ function WorkspaceTools({ system, userId }) {
         console.error(`Could not delete ${system} record:`, deleteError)
         setError('Could not delete this item. Please try again.')
         return
-      }
-      if (system === 'flashcards') {
-        setCardIndex((current) => Math.min(current, Math.max(0, records.length - 2)))
-        setShowAnswer(false)
       }
       setRecords((current) => current.filter((record) => record.id !== id))
       if (system === 'budget') setTransactionPage(1)
@@ -615,6 +607,12 @@ function WorkspaceTools({ system, userId }) {
   }
 
   if (system === 'calendar') return <CalendarWorkspace userId={userId} />
+  if (system === 'notepad') {
+    return <Suspense fallback={<div className="notepad-loading">Loading Notepad…</div>}><NotepadWorkspace userId={userId} /></Suspense>
+  }
+  if (system === 'flashcards') {
+    return <Suspense fallback={<div className="notepad-loading">Loading Flashcards…</div>}><FlashcardWorkspace userId={userId} /></Suspense>
+  }
 
   return (
     <div className="workspace-tools">
@@ -851,77 +849,6 @@ function WorkspaceTools({ system, userId }) {
         </>
       )}
 
-      {system === 'notepad' && (
-        <>
-          {heading('Capture thoughts and keep your notes in one place.')}
-          <section className="tools-panel">
-            <h2>{form.id ? 'Edit note' : 'New note'}</h2>
-            <form className="tools-form tools-note-form" onSubmit={(event) => saveRecord(event, {
-              title: form.title.trim(),
-              body: form.body || '',
-              updated_at: new Date().toISOString(),
-            }, form.id)}>
-              <label className="tools-form-wide">Title<input name="title" required value={form.title || ''} onChange={changeForm} placeholder="Note title" /></label>
-              <label className="tools-form-wide">Note<textarea name="body" rows={6} value={form.body || ''} onChange={changeForm} placeholder="Start writing…" /></label>
-              <div className="tools-form-wide tools-form-actions">
-                {form.id && <button className="cancel-button" type="button" onClick={() => setForm({})}>Cancel edit</button>}
-                <button className="save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : form.id ? 'Save changes' : 'Save note'}</button>
-              </div>
-            </form>
-          </section>
-          <section className="tools-panel">
-            <h2>Your notes <span className="task-total">{records.length}</span></h2>
-            {records.length > 0 ? <div className="tools-note-grid">{records.map((note) => (
-              <article className="tools-note-card" key={note.id}>
-                <h3>{note.title}</h3>
-                <p>{note.body || 'No note text.'}</p>
-                <div className="tools-note-actions">
-                  <span>{new Date(note.updated_at || note.created_at).toLocaleDateString()}</span>
-                  <button className="text-button" type="button" onClick={() => setForm({ id: note.id, title: note.title, body: note.body })}>Edit</button>
-                  <button className="delete-task" type="button" onClick={() => deleteRecord(note.id)} aria-label={`Delete ${note.title}`}><span aria-hidden="true">×</span></button>
-                </div>
-              </article>
-            ))}</div> : !loading && <p className="tools-empty">Your saved notes will appear here.</p>}
-          </section>
-        </>
-      )}
-
-      {system === 'flashcards' && (
-        <>
-          {heading('Make flashcards, then flip through them to study.')}
-          <section className="tools-panel">
-            <h2>Create a flashcard</h2>
-            <form className="tools-form" onSubmit={(event) => saveRecord(event, {
-              question: form.question.trim(),
-              answer: form.answer.trim(),
-              deck: form.deck.trim() || 'General',
-            })}>
-              <label>Question<input name="question" required value={form.question || ''} onChange={changeForm} placeholder="Front of the card" /></label>
-              <label>Deck<input name="deck" value={form.deck || ''} onChange={changeForm} placeholder="General" /></label>
-              <label className="tools-form-wide">Answer<textarea name="answer" required rows={3} value={form.answer || ''} onChange={changeForm} placeholder="Back of the card" /></label>
-              <button className="save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Add flashcard'}</button>
-            </form>
-          </section>
-          <section className="tools-panel">
-            <h2>Study cards <span className="task-total">{records.length}</span></h2>
-            {currentCard ? (
-              <div className="flashcard-study">
-                <span className="date-eyebrow">{currentCard.deck} · {cardIndex + 1} of {records.length}</span>
-                <button className="flashcard-face" type="button" onClick={() => setShowAnswer((visible) => !visible)}>
-                  <span>{showAnswer ? 'ANSWER' : 'QUESTION'}</span>
-                  <strong>{showAnswer ? currentCard.answer : currentCard.question}</strong>
-                  <small>Click to {showAnswer ? 'see question' : 'reveal answer'}</small>
-                </button>
-                <div className="flashcard-controls">
-                  <button className="cancel-button" type="button" onClick={() => { setCardIndex((current) => (current - 1 + records.length) % records.length); setShowAnswer(false) }}>Previous</button>
-                  <button className="cancel-button" type="button" onClick={() => { setCardIndex((current) => (current + 1) % records.length); setShowAnswer(false) }}>Next</button>
-                  <button className="delete-task" type="button" onClick={() => deleteRecord(currentCard.id)} aria-label="Delete this flashcard">Delete</button>
-                </div>
-              </div>
-            ) : !loading && <p className="tools-empty">Add a card above to start studying.</p>}
-          </section>
-        </>
-      )}
       {feedback()}
     </div>
   )

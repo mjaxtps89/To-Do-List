@@ -341,7 +341,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     const themeColor = document.querySelector('meta[name="theme-color"]')
-    if (themeColor) themeColor.content = theme === 'red' ? '#bd6873' : '#6384b0'
+    if (themeColor) themeColor.content = theme === 'red' ? '#914e3b' : '#17664f'
 
     try {
       localStorage.setItem('stellas-todo-theme', theme)
@@ -1414,11 +1414,11 @@ function App() {
               className="theme-toggle"
               type="button"
               onClick={() => setTheme((current) => current === 'blue' ? 'red' : 'blue')}
-              aria-label={`Switch to ${theme === 'blue' ? 'red' : 'blue'} theme`}
-              title={`Switch to ${theme === 'blue' ? 'red' : 'blue'} theme`}
+              aria-label={`Switch to ${theme === 'blue' ? 'clay' : 'forest'} theme`}
+              title={`Switch to ${theme === 'blue' ? 'clay' : 'forest'} theme`}
             >
-              <Icon name={theme === 'blue' ? 'moon' : 'sun'} size={15} />
-              <span>{theme === 'blue' ? 'Blue' : 'Red'}</span>
+              <span className={`theme-swatch ${theme === 'red' ? 'is-clay' : ''}`} aria-hidden="true" />
+              <span>{theme === 'blue' ? 'Forest' : 'Clay'}</span>
             </button>
             {!isInstalled && (
               <button

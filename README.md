@@ -12,7 +12,9 @@ Deploy the app to Vercel (or another HTTPS host) and open its URL on your phone:
 This installs the website as a PWA; it does not download an APK from an app store. The local development server (`localhost` or `127.0.0.1`) is not the phone install link, and a computer's localhost address cannot be opened from a phone. Deploy the production app to an HTTPS host, then open that deployed HTTPS URL directly in Chrome or Safari (not an in-app browser) and use the browser menu/share steps above.
 
 The installed app needs an internet connection to sync tasks and personal systems with Supabase.
-The app shell is cached for opening the interface offline, but user data is not stored offline.
+The app shell is cached for opening the interface offline. Notepad and Flashcards
+also cache their own data and queued edits in browser local storage; those caches
+are not encrypted and are not shared across devices.
 
 ## RSS feed and link previews
 
@@ -57,7 +59,7 @@ The installed PWA also exposes long-press shortcuts for **Add task** and
 
    `npm run dev` starts Vite with the frontend and local API routes. It does not require Vercel CLI login.
 
-The four personal systems sync through Supabase and are private to the signed-in account. Their row-level security policies only allow approved users to read or change their own records.
+Personal systems sync through Supabase and are private to the signed-in account. Their row-level security policies only allow approved users to read or change their own records.
 
 ## Budget Tracker
 
@@ -97,6 +99,56 @@ Google/Outlook OAuth synchronization and file uploads are not configured.
 AI scheduling features are intentionally excluded: they require a model
 provider and its own usage limits/credentials, so unlimited token-free AI is
 not available in this app.
+
+## Notepad
+
+The Notepad workspace provides a dashboard, note search and sorting, grid/list
+views, nested folders, categories, colored tags and notes, favorites, pinning,
+archive and trash with restore, Markdown editing with formatting tools and
+sanitized preview, checklists with due dates and priorities, reusable built-in
+and custom templates, private file attachments, version history, backlinks,
+Calendar event links, checklist-to-Calendar task conversion, and manual
+Flashcard creation. Notes auto-save, recover a local draft, and queue edits
+made while offline; conflicting offline edits require choosing the local or
+cloud version.
+Notes load in batches of 500, with a control to fetch additional notes.
+
+Run the latest [`supabase/schema.sql`](./supabase/schema.sql) in Supabase SQL
+Editor before using the upgraded Notepad. Its tables use approved-user
+row-level security, and attachments are stored in the private `notepad-files`
+bucket. Import supports Markdown, plain text, and Notepad JSON backups.
+Individual notes export as Markdown, plain text, HTML, or JSON; visible notes
+can be exported as a JSON backup, and print can save a note as PDF.
+
+The editor uses Markdown source and rendered preview rather than a WYSIWYG
+editor. Offline drafts are stored in this browser’s local storage and are not
+encrypted or shared with other devices until synced. DOCX import/export,
+password-locked notes, automated trash cleanup, and inline attachment previews
+are not configured. AI features are intentionally excluded.
+
+## Flashcards
+
+Flashcards provides private decks and cards, custom categories/tags, favorites,
+difficulty tracking, examples and explanations, private image/audio attachments,
+search, filters, sorting, duplicate/move/archive/trash/restore, reusable
+templates, and CSV/JSON/plain-text import and export. The dashboard tracks
+review activity, goals, streaks, accuracy, study time, due cards, and per-deck
+progress. Study modes include standard flip cards, memorization, multiple
+choice, written self-assessment, true/false, and matching. Review ratings drive
+spaced repetition, and each answer is saved with its session history.
+
+Run the latest [`supabase/schema.sql`](./supabase/schema.sql) in Supabase SQL
+Editor before using Flashcards or its private `flashcard-media` bucket. Existing
+cards are migrated into decks using their previous deck name. Row-level
+security keeps decks, cards, templates, settings, sessions, and review history
+private to each approved account. Flashcards can schedule study sessions in
+Calendar, and Notepad can convert a note into a card.
+
+Offline changes are cached in this browser’s local storage and queued for sync;
+conflicts require choosing the local or cloud copy. The local cache is not
+encrypted. Reminders are checked only while Flashcards is open. XLSX/Anki
+packages and PDF export are not supported; use CSV or JSON backups instead.
+AI-generated study content and recommendations are intentionally excluded.
 
 ## Member profiles
 

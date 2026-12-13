@@ -700,16 +700,548 @@ create table if not exists public.notes (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.notepad_folders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  parent_id uuid references public.notepad_folders(id) on delete set null,
+  name text not null check (char_length(trim(name)) between 1 and 80),
+  color text not null default '#77a98d',
+  icon text not null default 'folder',
+  is_pinned boolean not null default false,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, id)
+);
+
+alter table public.notes
+  add column if not exists folder_id uuid references public.notepad_folders(id) on delete set null,
+  add column if not exists category text not null default 'Personal',
+  add column if not exists tags text[] not null default '{}',
+  add column if not exists color text not null default '#ffffff',
+  add column if not exists cover_path text,
+  add column if not exists is_pinned boolean not null default false,
+  add column if not exists is_favorite boolean not null default false,
+  add column if not exists archived_at timestamptz,
+  add column if not exists deleted_at timestamptz,
+  add column if not exists viewed_at timestamptz,
+  add column if not exists content_format text not null default 'markdown',
+  add column if not exists checklist jsonb not null default '[]'::jsonb,
+  add column if not exists linked_event_id uuid references public.calendar_events(id) on delete set null;
+
+create table if not exists public.notepad_tags (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null check (char_length(trim(name)) between 1 and 40),
+  color text not null default '#77a98d',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, name),
+  unique (user_id, id)
+);
+
+create unique index if not exists notes_user_id_id_key
+  on public.notes (user_id, id);
+
+create table if not exists public.notepad_note_versions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  note_id uuid not null,
+  title text not null,
+  body text not null default '',
+  content_format text not null default 'markdown',
+  created_at timestamptz not null default now(),
+  foreign key (user_id, note_id) references public.notes(user_id, id) on delete cascade
+);
+
+create table if not exists public.notepad_note_links (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  from_note_id uuid not null,
+  to_note_id uuid not null,
+  created_at timestamptz not null default now(),
+  primary key (from_note_id, to_note_id),
+  check (from_note_id <> to_note_id),
+  foreign key (user_id, from_note_id) references public.notes(user_id, id) on delete cascade,
+  foreign key (user_id, to_note_id) references public.notes(user_id, id) on delete cascade
+);
+
+create table if not exists public.notepad_attachments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  note_id uuid not null,
+  storage_path text not null unique,
+  file_name text not null,
+  mime_type text not null default 'application/octet-stream',
+  file_size bigint not null check (file_size >= 0),
+  created_at timestamptz not null default now(),
+  foreign key (user_id, note_id) references public.notes(user_id, id) on delete cascade
+);
+
+create table if not exists public.notepad_templates (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null check (char_length(trim(name)) between 1 and 80),
+  title text not null default '',
+  body text not null default '',
+  category text not null default 'Personal',
+  content_format text not null default 'markdown',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, name)
+);
+
+create table if not exists public.notepad_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  default_view text not null default 'grid' check (default_view in ('grid', 'list')),
+  default_category text not null default 'Personal',
+  editor_width text not null default 'comfortable' check (editor_width in ('comfortable', 'wide')),
+  preview_enabled boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists notes_user_updated_idx
+  on public.notes (user_id, updated_at desc);
+create index if not exists notes_user_folder_idx
+  on public.notes (user_id, folder_id)
+  where deleted_at is null;
+create index if not exists notes_user_pin_idx
+  on public.notes (user_id, is_pinned desc, updated_at desc)
+  where deleted_at is null and archived_at is null;
+create index if not exists notes_search_idx
+  on public.notes using gin (to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(body, '')));
+create index if not exists notepad_versions_note_created_idx
+  on public.notepad_note_versions (user_id, note_id, created_at desc);
+create index if not exists notepad_attachments_note_idx
+  on public.notepad_attachments (user_id, note_id, created_at);
+create index if not exists notepad_note_links_reverse_idx
+  on public.notepad_note_links (user_id, to_note_id);
+
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('notepad-files', 'notepad-files', false, 20971520)
+on conflict (id) do update
+set public = false,
+    file_size_limit = excluded.file_size_limit;
+
+drop policy if exists "Users can view their own notepad files" on storage.objects;
+create policy "Users can view their own notepad files"
+on storage.objects
+for select
+to authenticated
+using (
+  bucket_id = 'notepad-files'
+  and (storage.foldername(name))[1] = auth.uid()::text
+  and public.is_approved()
+);
+
+drop policy if exists "Users can upload their own notepad files" on storage.objects;
+create policy "Users can upload their own notepad files"
+on storage.objects
+for insert
+to authenticated
+with check (
+  bucket_id = 'notepad-files'
+  and (storage.foldername(name))[1] = auth.uid()::text
+  and public.is_approved()
+);
+
+drop policy if exists "Users can update their own notepad files" on storage.objects;
+create policy "Users can update their own notepad files"
+on storage.objects
+for update
+to authenticated
+using (
+  bucket_id = 'notepad-files'
+  and (storage.foldername(name))[1] = auth.uid()::text
+  and public.is_approved()
+)
+with check (
+  bucket_id = 'notepad-files'
+  and (storage.foldername(name))[1] = auth.uid()::text
+  and public.is_approved()
+);
+
+drop policy if exists "Users can delete their own notepad files" on storage.objects;
+create policy "Users can delete their own notepad files"
+on storage.objects
+for delete
+to authenticated
+using (
+  bucket_id = 'notepad-files'
+  and (storage.foldername(name))[1] = auth.uid()::text
+  and public.is_approved()
+);
+
+create table if not exists public.flashcard_decks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null check (char_length(trim(name)) between 1 and 100),
+  description text not null default '',
+  subject text not null default '',
+  category text not null default 'General',
+  icon text not null default 'layers',
+  color text not null default '#4c9a7d',
+  is_favorite boolean not null default false,
+  archived_at timestamptz,
+  deleted_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, name),
+  unique (user_id, id)
+);
+
 create table if not exists public.flashcards (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
+  deck_id uuid,
   question text not null,
   answer text not null,
   deck text not null default 'General',
-  created_at timestamptz not null default now()
+  example text not null default '',
+  explanation text not null default '',
+  pronunciation text not null default '',
+  image_path text,
+  audio_path text,
+  tags text[] not null default '{}',
+  difficulty text not null default 'medium' check (difficulty in ('easy', 'medium', 'hard')),
+  status text not null default 'new' check (status in ('new', 'learning', 'review', 'mastered')),
+  is_favorite boolean not null default false,
+  is_difficult boolean not null default false,
+  position integer not null default 0,
+  review_count integer not null default 0 check (review_count >= 0),
+  repetitions integer not null default 0 check (repetitions >= 0),
+  correct_count integer not null default 0 check (correct_count >= 0),
+  incorrect_count integer not null default 0 check (incorrect_count >= 0),
+  ease_factor numeric(4, 2) not null default 2.50 check (ease_factor >= 1.30),
+  interval_days numeric(10, 2) not null default 0 check (interval_days >= 0),
+  last_reviewed_at timestamptz,
+  next_review_at timestamptz,
+  archived_at timestamptz,
+  deleted_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
-grant select, insert, update, delete on public.budget_entries, public.budget_categories, public.calendar_events, public.calendar_categories, public.calendar_tasks, public.calendar_reminders, public.calendar_time_blocks, public.calendar_event_exceptions, public.calendar_task_exceptions, public.calendar_settings, public.notes, public.flashcards to authenticated;
+alter table public.flashcards
+  add column if not exists deck_id uuid,
+  add column if not exists example text not null default '',
+  add column if not exists explanation text not null default '',
+  add column if not exists pronunciation text not null default '',
+  add column if not exists image_path text,
+  add column if not exists audio_path text,
+  add column if not exists tags text[] not null default '{}',
+  add column if not exists difficulty text not null default 'medium',
+  add column if not exists status text not null default 'new',
+  add column if not exists is_favorite boolean not null default false,
+  add column if not exists is_difficult boolean not null default false,
+  add column if not exists position integer not null default 0,
+  add column if not exists review_count integer not null default 0,
+  add column if not exists repetitions integer not null default 0,
+  add column if not exists correct_count integer not null default 0,
+  add column if not exists incorrect_count integer not null default 0,
+  add column if not exists ease_factor numeric(4, 2) not null default 2.50,
+  add column if not exists interval_days numeric(10, 2) not null default 0,
+  add column if not exists last_reviewed_at timestamptz,
+  add column if not exists next_review_at timestamptz,
+  add column if not exists archived_at timestamptz,
+  add column if not exists deleted_at timestamptz,
+  add column if not exists updated_at timestamptz not null default now();
+
+create unique index if not exists flashcards_user_id_id_key
+  on public.flashcards (user_id, id);
+
+create table if not exists public.flashcard_tags (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null check (char_length(trim(name)) between 1 and 40),
+  color text not null default '#4c9a7d',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, name),
+  unique (user_id, id)
+);
+
+create table if not exists public.flashcard_templates (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null check (char_length(trim(name)) between 1 and 80),
+  question text not null default '',
+  answer text not null default '',
+  example text not null default '',
+  explanation text not null default '',
+  pronunciation text not null default '',
+  created_at timestamptz not null default now(),
+  unique (user_id, name)
+);
+
+create table if not exists public.flashcard_sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  deck_id uuid,
+  mode text not null default 'standard',
+  started_at timestamptz not null default now(),
+  completed_at timestamptz,
+  planned_count integer not null default 0 check (planned_count >= 0),
+  studied_count integer not null default 0 check (studied_count >= 0),
+  correct_answers integer not null default 0 check (correct_answers >= 0),
+  incorrect_answers integer not null default 0 check (incorrect_answers >= 0),
+  duration_seconds integer not null default 0 check (duration_seconds >= 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, id)
+);
+
+create table if not exists public.flashcard_reviews (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  card_id uuid not null,
+  session_id uuid not null,
+  rating text not null check (rating in ('again', 'hard', 'good', 'easy')),
+  was_correct boolean not null,
+  response text not null default '',
+  time_taken_seconds integer not null default 0 check (time_taken_seconds >= 0),
+  reviewed_at timestamptz not null default now(),
+  interval_days numeric(10, 2) not null default 0,
+  next_review_at timestamptz,
+  foreign key (user_id, card_id) references public.flashcards(user_id, id) on delete cascade,
+  foreign key (user_id, session_id) references public.flashcard_sessions(user_id, id) on delete cascade
+);
+
+create table if not exists public.flashcard_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  default_mode text not null default 'standard' check (default_mode in ('standard', 'memorization', 'multiple_choice', 'written', 'true_false', 'matching')),
+  default_card_count integer not null default 20 check (default_card_count between 1 and 500),
+  daily_card_goal integer not null default 20 check (daily_card_goal >= 0),
+  weekly_card_goal integer not null default 100 check (weekly_card_goal >= 0),
+  monthly_card_goal integer not null default 400 check (monthly_card_goal >= 0),
+  daily_time_goal_minutes integer not null default 15 check (daily_time_goal_minutes >= 0),
+  shuffle_by_default boolean not null default true,
+  auto_advance boolean not null default false,
+  spaced_repetition_enabled boolean not null default true,
+  review_again_minutes integer not null default 10 check (review_again_minutes between 1 and 1440),
+  reminder_enabled boolean not null default false,
+  reminder_time time not null default '19:00',
+  theme text not null default 'system' check (theme in ('light', 'dark', 'system')),
+  card_font_size integer not null default 24 check (card_font_size between 14 and 48),
+  card_text_alignment text not null default 'center' check (card_text_alignment in ('left', 'center')),
+  card_animation boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.flashcard_settings
+  add column if not exists weekly_card_goal integer not null default 100,
+  add column if not exists monthly_card_goal integer not null default 400;
+
+alter table public.flashcard_tags
+  add column if not exists updated_at timestamptz not null default now();
+alter table public.flashcard_sessions
+  add column if not exists updated_at timestamptz not null default now();
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'flashcards_user_deck_fk') then
+    alter table public.flashcards add constraint flashcards_user_deck_fk
+      foreign key (user_id, deck_id) references public.flashcard_decks(user_id, id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'flashcard_sessions_user_deck_fk') then
+    alter table public.flashcard_sessions add constraint flashcard_sessions_user_deck_fk
+      foreign key (user_id, deck_id) references public.flashcard_decks(user_id, id);
+  end if;
+end $$;
+
+insert into public.flashcard_decks (user_id, name, category)
+select distinct user_id, left(coalesce(nullif(trim(deck), ''), 'General'), 100), 'General'
+from public.flashcards
+on conflict (user_id, name) do nothing;
+
+update public.flashcards as card
+set deck_id = deck_record.id,
+    deck = deck_record.name
+from public.flashcard_decks as deck_record
+where card.user_id = deck_record.user_id
+  and deck_record.name = left(coalesce(nullif(trim(card.deck), ''), 'General'), 100)
+  and card.deck_id is null;
+
+alter table public.flashcards alter column deck_id set not null;
+
+create index if not exists flashcards_user_deck_position_idx
+  on public.flashcards (user_id, deck_id, position, created_at);
+create index if not exists flashcards_user_due_idx
+  on public.flashcards (user_id, next_review_at)
+  where deleted_at is null and archived_at is null;
+create index if not exists flashcards_search_idx
+  on public.flashcards using gin (to_tsvector('simple', question || ' ' || answer || ' ' || example || ' ' || explanation));
+create index if not exists flashcard_reviews_user_date_idx
+  on public.flashcard_reviews (user_id, reviewed_at desc);
+create index if not exists flashcard_reviews_card_date_idx
+  on public.flashcard_reviews (user_id, card_id, reviewed_at desc);
+alter table public.flashcard_reviews alter column session_id set not null;
+create unique index if not exists flashcard_reviews_session_card_key
+  on public.flashcard_reviews (user_id, session_id, card_id);
+create index if not exists flashcard_sessions_user_date_idx
+  on public.flashcard_sessions (user_id, started_at desc);
+
+drop function if exists public.record_flashcard_review(uuid, uuid, text, text, integer, integer);
+drop function if exists public.record_flashcard_review(uuid, uuid, text, text, integer, integer, boolean);
+create function public.record_flashcard_review(
+  p_card_id uuid,
+  p_session_id uuid,
+  p_rating text,
+  p_response text default '',
+  p_time_taken_seconds integer default 0,
+  p_review_again_minutes integer default 10,
+  p_spaced_repetition_enabled boolean default true
+)
+returns table(card jsonb, review jsonb, session jsonb)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  current_user_id uuid := auth.uid();
+  card_row public.flashcards%rowtype;
+  review_row public.flashcard_reviews%rowtype;
+  session_row public.flashcard_sessions%rowtype;
+  next_interval numeric(10, 2);
+  next_ease numeric(4, 2);
+  next_repetitions integer;
+  next_status text;
+  next_due timestamptz;
+  was_correct boolean;
+begin
+  if current_user_id is null or not public.is_approved() then
+    raise exception 'Approved sign-in required';
+  end if;
+  if p_rating not in ('again', 'hard', 'good', 'easy') then
+    raise exception 'Unsupported flashcard rating';
+  end if;
+  if p_session_id is null or not exists (
+    select 1 from public.flashcard_sessions
+    where id = p_session_id and user_id = current_user_id
+  ) then
+    raise exception 'Study session not found';
+  end if;
+
+  select * into card_row
+  from public.flashcards
+  where id = p_card_id and user_id = current_user_id and deleted_at is null
+  for update;
+  if not found then
+    raise exception 'Flashcard not found';
+  end if;
+  select * into review_row
+  from public.flashcard_reviews
+  where user_id = current_user_id and session_id = p_session_id and card_id = p_card_id;
+  if found then
+    select * into session_row
+    from public.flashcard_sessions
+    where id = p_session_id and user_id = current_user_id;
+    return query select to_jsonb(card_row), to_jsonb(review_row), to_jsonb(session_row);
+    return;
+  end if;
+
+  if p_rating = 'again' then
+    next_interval := greatest(1, least(coalesce(p_review_again_minutes, 10), 1440))::numeric / 1440;
+    next_ease := greatest(1.30, card_row.ease_factor - 0.20);
+    next_repetitions := 0;
+    next_due := now() + make_interval(secs => (next_interval * 86400)::double precision);
+  else
+    next_repetitions := card_row.repetitions + 1;
+    if p_rating = 'hard' then
+      next_interval := greatest(1, card_row.interval_days * 1.20);
+      next_ease := greatest(1.30, card_row.ease_factor - 0.15);
+    elsif p_rating = 'easy' then
+      next_interval := case when card_row.repetitions = 0 then 4 else greatest(1, card_row.interval_days * card_row.ease_factor * 1.30) end;
+      next_ease := card_row.ease_factor + 0.15;
+    else
+      next_interval := case
+        when card_row.repetitions = 0 then 1
+        when card_row.repetitions = 1 then 6
+        else greatest(1, card_row.interval_days * card_row.ease_factor)
+      end;
+      next_ease := card_row.ease_factor;
+    end if;
+    next_due := now() + make_interval(secs => (next_interval * 86400)::double precision);
+  end if;
+
+  was_correct := p_rating <> 'again';
+  if not coalesce(p_spaced_repetition_enabled, true) then
+    next_interval := 0;
+    next_due := null;
+  end if;
+  next_status := case
+    when not was_correct then 'learning'
+    when not coalesce(p_spaced_repetition_enabled, true) then 'review'
+    when next_repetitions >= 3 and next_interval >= 21 then 'mastered'
+    when next_interval < 3 then 'learning'
+    else 'review'
+  end;
+
+  insert into public.flashcard_reviews (
+    user_id, card_id, session_id, rating, was_correct, response,
+    time_taken_seconds, interval_days, next_review_at
+  )
+  values (
+    current_user_id, p_card_id, p_session_id, p_rating, was_correct,
+    coalesce(p_response, ''), greatest(0, coalesce(p_time_taken_seconds, 0)),
+    next_interval, next_due
+  )
+  returning * into review_row;
+
+  update public.flashcards
+  set interval_days = next_interval,
+      ease_factor = next_ease,
+      repetitions = next_repetitions,
+      review_count = review_count + 1,
+      correct_count = correct_count + case when was_correct then 1 else 0 end,
+      incorrect_count = incorrect_count + case when was_correct then 0 else 1 end,
+      difficulty = case when p_rating = 'again' then 'hard' when p_rating = 'easy' then 'easy' when p_rating = 'hard' then 'hard' else 'medium' end,
+      is_difficult = p_rating in ('again', 'hard'),
+      status = next_status,
+      last_reviewed_at = now(),
+      next_review_at = next_due,
+      updated_at = now()
+  where id = p_card_id and user_id = current_user_id
+  returning * into card_row;
+
+  update public.flashcard_sessions
+  set studied_count = studied_count + 1,
+      correct_answers = correct_answers + case when was_correct then 1 else 0 end,
+      incorrect_answers = incorrect_answers + case when was_correct then 0 else 1 end,
+      updated_at = now()
+  where id = p_session_id and user_id = current_user_id;
+  select * into session_row
+  from public.flashcard_sessions
+  where id = p_session_id and user_id = current_user_id;
+
+  return query select to_jsonb(card_row), to_jsonb(review_row), to_jsonb(session_row);
+end;
+$$;
+
+revoke all on function public.record_flashcard_review(uuid, uuid, text, text, integer, integer, boolean) from public, anon;
+grant execute on function public.record_flashcard_review(uuid, uuid, text, text, integer, integer, boolean) to authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('flashcard-media', 'flashcard-media', false, 10485760)
+on conflict (id) do update
+set public = false,
+    file_size_limit = excluded.file_size_limit;
+
+drop policy if exists "Users can view their own flashcard media" on storage.objects;
+create policy "Users can view their own flashcard media"
+on storage.objects for select to authenticated
+using (bucket_id = 'flashcard-media' and (storage.foldername(name))[1] = auth.uid()::text and public.is_approved());
+
+drop policy if exists "Users can upload their own flashcard media" on storage.objects;
+create policy "Users can upload their own flashcard media"
+on storage.objects for insert to authenticated
+with check (bucket_id = 'flashcard-media' and (storage.foldername(name))[1] = auth.uid()::text and public.is_approved());
+
+drop policy if exists "Users can delete their own flashcard media" on storage.objects;
+create policy "Users can delete their own flashcard media"
+on storage.objects for delete to authenticated
+using (bucket_id = 'flashcard-media' and (storage.foldername(name))[1] = auth.uid()::text and public.is_approved());
+
+grant select, insert, update, delete on public.budget_entries, public.budget_categories, public.calendar_events, public.calendar_categories, public.calendar_tasks, public.calendar_reminders, public.calendar_time_blocks, public.calendar_event_exceptions, public.calendar_task_exceptions, public.calendar_settings, public.notes, public.notepad_folders, public.notepad_tags, public.notepad_note_links, public.notepad_note_versions, public.notepad_attachments, public.notepad_templates, public.notepad_settings, public.flashcards, public.flashcard_decks, public.flashcard_tags, public.flashcard_templates, public.flashcard_sessions, public.flashcard_reviews, public.flashcard_settings to authenticated;
 grant select, insert, update, delete on public.budget_monthly_limits, public.budget_savings_goals, public.budget_recurring to authenticated;
 
 do $$
@@ -732,7 +1264,20 @@ begin
     'calendar_task_exceptions',
     'calendar_settings',
     'notes',
-    'flashcards'
+    'notepad_folders',
+    'notepad_tags',
+    'notepad_note_links',
+    'notepad_note_versions',
+    'notepad_attachments',
+    'notepad_templates',
+    'notepad_settings',
+    'flashcards',
+    'flashcard_decks',
+    'flashcard_tags',
+    'flashcard_templates',
+    'flashcard_sessions',
+    'flashcard_reviews',
+    'flashcard_settings'
   ]
   loop
     policy_name := 'Users can manage own ' || table_name;
