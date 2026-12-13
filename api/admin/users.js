@@ -3,29 +3,21 @@ import { getAuthenticatedSession } from '../../server/auth.js'
 
 const userIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const statuses = new Set(['pending', 'approved', 'rejected', 'suspended'])
-const roles = new Set(['user', 'admin'])
+const superAdminEmail = 'zmyujatawng@gmail.com'
 
-async function requireAdmin(supabase, userId) {
+async function requireSuperAdmin(supabase, userId) {
   const { data: profile, error } = await supabase
     .from('profiles')
-    .select('id, role, status')
+    .select('id, email, role, status')
     .eq('id', userId)
     .maybeSingle()
   if (error) throw error
 
-  return profile?.role === 'admin' && profile.status === 'approved' ? profile : null
-}
-
-async function isLastApprovedAdmin(supabase, profile) {
-  if (profile.role !== 'admin' || profile.status !== 'approved') return false
-
-  const { count, error } = await supabase
-    .from('profiles')
-    .select('id', { count: 'exact', head: true })
-    .eq('role', 'admin')
-    .eq('status', 'approved')
-  if (error) throw error
-  return count <= 1
+  return profile?.role === 'super_admin'
+    && profile.status === 'approved'
+    && profile.email?.toLowerCase() === superAdminEmail
+    ? profile
+    : null
 }
 
 export default async function handler(request, response) {
@@ -37,12 +29,12 @@ export default async function handler(request, response) {
   try {
     const supabase = getAdminClient()
     const auth = await getAuthenticatedSession(request, supabase)
-    if (!auth) return response.status(401).json({ error: 'Sign in as an admin to manage users.' })
+    if (!auth) return response.status(401).json({ error: 'Sign in with the super admin account to manage users.' })
 
-    const admin = await requireAdmin(supabase, auth.user.id)
-    if (!admin) return response.status(403).json({ error: 'Admin access is required.' })
+    const superAdmin = await requireSuperAdmin(supabase, auth.user.id)
+    if (!superAdmin) return response.status(403).json({ error: 'Super admin access is required.' })
 
-    const { action, userId, status, role } = parseBody(request)
+    const { action, userId, status } = parseBody(request)
     if (typeof action !== 'string' || typeof userId !== 'string' || !userIdPattern.test(userId)) {
       return response.status(400).json({ error: 'Invalid user action.' })
     }
@@ -57,11 +49,8 @@ export default async function handler(request, response) {
 
     if (action === 'update-status') {
       if (!statuses.has(status)) return response.status(400).json({ error: 'Invalid account status.' })
-      if (target.id === admin.id && status !== 'approved') {
-        return response.status(400).json({ error: 'You cannot remove your own admin access.' })
-      }
-      if (status !== 'approved' && await isLastApprovedAdmin(supabase, target)) {
-        return response.status(400).json({ error: 'The last approved admin cannot be suspended or disabled.' })
+      if (target.role === 'super_admin' && status !== 'approved') {
+        return response.status(400).json({ error: 'The super admin account must remain approved.' })
       }
 
       const { error } = await supabase.from('profiles').update({ status }).eq('id', target.id)
@@ -69,24 +58,9 @@ export default async function handler(request, response) {
       return response.status(200).json({ user: { ...target, status } })
     }
 
-    if (action === 'update-role') {
-      if (!roles.has(role)) return response.status(400).json({ error: 'Invalid account role.' })
-      if (target.id === admin.id && role !== 'admin') {
-        return response.status(400).json({ error: 'You cannot remove your own admin role.' })
-      }
-      if (role !== 'admin' && await isLastApprovedAdmin(supabase, target)) {
-        return response.status(400).json({ error: 'The last approved admin cannot be demoted.' })
-      }
-
-      const { error } = await supabase.from('profiles').update({ role }).eq('id', target.id)
-      if (error) throw error
-      return response.status(200).json({ user: { ...target, role } })
-    }
-
     if (action === 'delete-user') {
-      if (target.id === admin.id) return response.status(400).json({ error: 'You cannot delete your own account from the admin portal.' })
-      if (await isLastApprovedAdmin(supabase, target)) {
-        return response.status(400).json({ error: 'The last approved admin cannot be deleted.' })
+      if (target.role === 'super_admin') {
+        return response.status(400).json({ error: 'The super admin account cannot be deleted here.' })
       }
 
       const { error } = await supabase.auth.admin.deleteUser(target.id)

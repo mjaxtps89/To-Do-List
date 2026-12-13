@@ -35,14 +35,14 @@ alter table public.push_subscriptions enable row level security;
 revoke all on public.push_subscriptions from anon, authenticated;
 grant all on public.push_subscriptions to service_role;
 
--- Profiles store app access status. New users start as pending and must be approved by an admin.
+-- Profiles store app access status. The configured super-admin account is approved automatically.
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text unique,
   username text,
   display_name text not null default '',
   birthday date,
-  role text not null default 'user' check (role in ('user', 'admin')),
+  role text not null default 'user' check (role in ('user', 'super_admin')),
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   created_at timestamptz not null default now()
 );
@@ -51,6 +51,35 @@ alter table public.profiles
   add column if not exists username text,
   add column if not exists display_name text not null default '',
   add column if not exists birthday date;
+
+drop trigger if exists protect_last_approved_admin on public.profiles;
+alter table public.profiles
+  drop constraint if exists profiles_role_check;
+
+update public.profiles
+set role = case
+      when lower(coalesce(email, '')) = 'zmyujatawng@gmail.com' then 'super_admin'
+      else 'user'
+    end,
+    status = case
+      when lower(coalesce(email, '')) = 'zmyujatawng@gmail.com' then 'approved'
+      else status
+    end
+where role in ('admin', 'super_admin')
+   or lower(coalesce(email, '')) = 'zmyujatawng@gmail.com';
+
+alter table public.profiles
+  add constraint profiles_role_check
+  check (role in ('user', 'super_admin'));
+alter table public.profiles
+  drop constraint if exists profiles_super_admin_email_check;
+alter table public.profiles
+  add constraint profiles_super_admin_email_check
+  check (role <> 'super_admin' or lower(coalesce(email, '')) = 'zmyujatawng@gmail.com');
+
+create unique index if not exists profiles_single_super_admin_idx
+  on public.profiles (role)
+  where role = 'super_admin';
 
 with cleaned_usernames as (
   select
@@ -169,8 +198,8 @@ begin
     account_username,
     account_display_name,
     account_birthday,
-    case when lower(new.email) = lower(coalesce(current_setting('app.admin_email', true), '')) then 'admin' else 'user' end,
-    case when lower(new.email) = lower(coalesce(current_setting('app.admin_email', true), '')) then 'approved' else 'pending' end
+    case when lower(new.email) = 'zmyujatawng@gmail.com' then 'super_admin' else 'user' end,
+    case when lower(new.email) = 'zmyujatawng@gmail.com' then 'approved' else 'pending' end
   )
   on conflict (id) do update set email = excluded.email;
   return new;
@@ -191,17 +220,13 @@ as $$
 begin
   perform pg_advisory_xact_lock(487201, 1);
 
-  if old.role = 'admin' and old.status = 'approved' then
+  if old.role = 'super_admin' then
     if tg_op = 'DELETE' then
-      if (select count(*) from public.profiles where role = 'admin' and status = 'approved') <= 1 then
-        raise exception 'The last approved admin cannot be deleted.';
-      end if;
-      return old;
+      raise exception 'The super admin cannot be deleted.';
     end if;
 
-    if (new.role <> 'admin' or new.status <> 'approved')
-      and (select count(*) from public.profiles where role = 'admin' and status = 'approved') <= 1 then
-      raise exception 'The last approved admin cannot be demoted or disabled.';
+    if new.role <> 'super_admin' or new.status <> 'approved' then
+      raise exception 'The super admin must remain approved.';
     end if;
   end if;
 
@@ -217,7 +242,7 @@ create trigger protect_last_approved_admin
 before update or delete on public.profiles
 for each row execute function public.prevent_last_approved_admin_removal();
 
--- Helper: true when the current user is an approved admin.
+-- Helper: true when the current user is the approved super admin.
 create or replace function public.is_admin()
 returns boolean
 language sql
@@ -227,7 +252,10 @@ set search_path = public
 as $$
   select exists (
     select 1 from public.profiles
-    where id = auth.uid() and role = 'admin' and status = 'approved'
+    where id = auth.uid()
+      and role = 'super_admin'
+      and status = 'approved'
+      and lower(email) = 'zmyujatawng@gmail.com'
   );
 $$;
 

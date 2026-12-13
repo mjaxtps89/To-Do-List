@@ -309,6 +309,8 @@ function App() {
   const [adminSearch, setAdminSearch] = useState('')
   const [adminStatusFilter, setAdminStatusFilter] = useState('all')
   const [showAdmin, setShowAdmin] = useState(false)
+  const isSuperAdmin = profile?.role === 'super_admin'
+    && profile.email?.toLowerCase() === 'zmyujatawng@gmail.com'
   const [installPrompt, setInstallPrompt] = useState(() => window.__daylistInstallPrompt || null)
   const [isInstalled, setIsInstalled] = useState(() => (
     window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
@@ -940,34 +942,7 @@ function App() {
 
     try {
       const email = authForm.email.trim()
-      if (authMode === 'admin') {
-        const response = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: authForm.username.trim().toLowerCase(),
-            password: authForm.password,
-          }),
-        })
-        if (!response.headers.get('content-type')?.includes('application/json')) {
-          throw new Error('Admin sign-in service is unavailable. Run with Vercel dev or deploy the latest server routes.')
-        }
-        const result = await response.json()
-        if (!response.ok || !result.session) {
-          throw new Error(result.error || 'Could not sign in to the admin account.')
-        }
-
-        const { error } = await supabase.auth.setSession({
-          access_token: result.session.access_token,
-          refresh_token: result.session.refresh_token,
-        })
-        if (error) throw error
-        setShowAdmin(true)
-        setAdminSearch('')
-        setAdminStatusFilter('all')
-        setAdminNotice('')
-        setAuthMessage('')
-      } else if (authMode === 'signup') {
+      if (authMode === 'signup') {
         if (authForm.password !== authForm.confirmPassword) {
           throw new Error('Passwords do not match.')
         }
@@ -1022,7 +997,7 @@ function App() {
   }
 
   const loadAdminUsers = useCallback(async () => {
-    if (!supabase || profile?.role !== 'admin') return
+    if (!supabase || !isSuperAdmin) return
     setAdminLoading(true)
     setAdminError('')
     try {
@@ -1039,7 +1014,7 @@ function App() {
       setAdminLoading(false)
       setAdminHasLoaded(true)
     }
-  }, [profile?.role])
+  }, [isSuperAdmin])
 
   async function performAdminAction(action, userId, value) {
     if (!supabase || !session?.access_token || adminActionUserId) return
@@ -1061,7 +1036,6 @@ function App() {
         body: JSON.stringify({
           action,
           userId,
-          ...(action === 'update-role' ? { role: value } : {}),
           ...(action === 'update-status' ? { status: value } : {}),
         }),
       })
@@ -1073,7 +1047,7 @@ function App() {
         setAdminNotice(`${target.email || 'Account'} was deleted.`)
       } else {
         setAdminUsers((current) => current.map((user) => user.id === userId
-          ? { ...user, ...(action === 'update-role' ? { role: value } : { status: value }) }
+          ? { ...user, status: value }
           : user))
         setAdminNotice(`${target.email || 'Account'} updated.`)
       }
@@ -1086,12 +1060,12 @@ function App() {
   }
 
   useEffect(() => {
-    if (!showAdmin || profile?.role !== 'admin' || profile.status !== 'approved') return
+    if (!showAdmin || !isSuperAdmin || profile.status !== 'approved') return
     const timer = window.setTimeout(() => {
       void loadAdminUsers()
     }, 0)
     return () => window.clearTimeout(timer)
-  }, [showAdmin, loadAdminUsers, profile?.id, profile?.role, profile?.status])
+  }, [showAdmin, loadAdminUsers, isSuperAdmin, profile?.id, profile?.status])
 
   async function openAdmin() {
     setShowAdmin(true)
@@ -1109,7 +1083,7 @@ function App() {
 
   const adminUserManager = (
     <>
-      <p className="install-instructions admin-lead">Approve accounts, manage access and roles, or remove users.</p>
+      <p className="install-instructions admin-lead">Approve accounts, manage access, or remove users.</p>
       {adminError && <p className="auth-message admin-error" role="status">{adminError}</p>}
       {adminNotice && <p className="auth-message admin-notice" role="status">{adminNotice}</p>}
       {adminActionUserId && <p className="admin-empty" role="status">Updating account…</p>}
@@ -1149,7 +1123,7 @@ function App() {
                   <span className="admin-role">@{user.username}</span>
                   <span className="admin-role">{user.email}</span>
                   <span className={`status-pill status-${user.status}`}>{user.status}</span>
-                  <span className="admin-role">{user.role}</span>
+                  <span className="admin-role">{user.role === 'super_admin' ? 'Super admin' : 'User'}</span>
                 </span>
               </div>
               <div className="admin-user-actions" aria-label={`Actions for ${user.email || 'user'}`}>
@@ -1158,9 +1132,6 @@ function App() {
                 {user.status === 'suspended' && <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'approved')}>Reinstate</button>}
                 {!['rejected', 'suspended'].includes(user.status) && <button type="button" className="admin-action reject" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'rejected')}>Reject</button>}
                 {!['pending', 'suspended'].includes(user.status) && <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-status', user.id, 'pending')}>Set pending</button>}
-                {user.role === 'admin'
-                  ? <button type="button" className="admin-action pending" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('update-role', user.id, 'user')}>Make user</button>
-                  : <button type="button" className="admin-action approve" disabled={Boolean(adminActionUserId)} onClick={() => performAdminAction('update-role', user.id, 'admin')}>Make admin</button>}
                 <button type="button" className="admin-action reject" disabled={Boolean(adminActionUserId) || user.id === session.user.id} onClick={() => performAdminAction('delete-user', user.id)}>Delete</button>
               </div>
             </div>
@@ -1199,14 +1170,12 @@ function App() {
       <main className="setup-page">
         <section className="setup-card auth-card">
           <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
-          <p className="auth-eyebrow">{authMode === 'admin' ? 'ADMIN PORTAL' : authMode === 'signin' ? 'WELCOME BACK' : 'CREATE ACCOUNT'}</p>
-          <h1>{authMode === 'admin' ? 'Admin sign in' : authMode === 'signin' ? 'Sign in' : 'Sign up'}</h1>
+          <p className="auth-eyebrow">{authMode === 'signin' ? 'WELCOME BACK' : 'CREATE ACCOUNT'}</p>
+          <h1>{authMode === 'signin' ? 'Sign in' : 'Sign up'}</h1>
           <p className="auth-lead">
-            {authMode === 'admin'
-              ? 'Use your admin username and password to manage accounts.'
-              : authMode === 'signin'
-                ? 'Sign in with your email and password.'
-                : 'Create your account. An admin must approve new accounts before app access.'}
+            {authMode === 'signin'
+              ? 'Sign in with your email and password.'
+              : 'Create your account. An admin must approve new accounts before app access.'}
           </p>
           <form className="auth-form" onSubmit={handleAuthSubmit}>
             {authMode === 'signup' && (
@@ -1235,31 +1204,12 @@ function App() {
                 <input type="email" autoComplete="email" required value={authForm.email} onChange={(e) => setAuthForm((current) => ({ ...current, email: e.target.value }))} placeholder="you@example.com" />
               </label>
             )}
-            {authMode === 'admin' && (
-              <label className="auth-field">
-                <span>Admin username</span>
-                <input
-                  type="text"
-                  autoComplete="username"
-                  required
-                  minLength={3}
-                  maxLength={24}
-                  pattern="[A-Za-z0-9_]+"
-                  value={authForm.username}
-                  onChange={(event) => setAuthForm((current) => ({
-                    ...current,
-                    username: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24),
-                  }))}
-                  placeholder="Your admin username"
-                />
-              </label>
-            )}
             <label className="auth-field">
               <span>Password</span>
               <div className="password-input-wrap">
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  autoComplete={authMode !== 'signup' ? 'current-password' : 'new-password'}
+                  autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
                   required
                   minLength={authMode === 'signup' ? 6 : undefined}
                   value={authForm.password}
@@ -1292,31 +1242,15 @@ function App() {
             )}
             {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
             <button className="auth-submit" type="submit" disabled={authBusy}>
-              {authBusy ? 'Please wait…' : authMode === 'admin' ? 'Admin sign in' : authMode === 'signin' ? 'Sign in' : 'Create account'}
+              {authBusy ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}
             </button>
           </form>
-          {authMode === 'admin' ? (
-            <p className="auth-switch">
-              Not an admin?
-              <button type="button" className="auth-switch-button" onClick={() => { setAuthMode('signin'); setAuthMessage('') }}>User sign in</button>
-            </p>
-          ) : (
-            <p className="auth-switch">
-              {authMode === 'signin' ? "Don't have an account?" : 'Already have an account?'}
-              <button type="button" className="auth-switch-button" onClick={() => { setAuthMode((m) => m === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>
-                {authMode === 'signin' ? 'Sign up' : 'Sign in'}
-              </button>
-              {authMode === 'signin' && (
-                <button
-                  type="button"
-                  className="auth-switch-button auth-admin-switch"
-                  onClick={() => { setAuthMode('admin'); setAuthMessage(''); setAppError('') }}
-                >
-                  Admin sign in
-                </button>
-              )}
-            </p>
-          )}
+          <p className="auth-switch">
+            {authMode === 'signin' ? "Don't have an account?" : 'Already have an account?'}
+            <button type="button" className="auth-switch-button" onClick={() => { setAuthMode((m) => m === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>
+              {authMode === 'signin' ? 'Sign up' : 'Sign in'}
+            </button>
+          </p>
         </section>
       </main>
     )
@@ -1336,22 +1270,6 @@ function App() {
               </div>
             </>
           ) : <p>Loading your account…</p>}
-        </section>
-      </main>
-    )
-  }
-
-  if (authMode === 'admin' && (profile.role !== 'admin' || profile.status !== 'approved')) {
-    return (
-      <main className="setup-page">
-        <section className="setup-card auth-card">
-          <div className="setup-brand"><span className="brand-mark"><GirlLogo /></span><span>Stella's To-Do-Lists</span></div>
-          <p className="auth-eyebrow">ADMIN PORTAL</p>
-          <h1>Admin access required</h1>
-          <p className="auth-lead">This account is not an approved administrator.</p>
-          <div className="profile-actions">
-            <button className="auth-submit auth-secondary" type="button" onClick={handleSignOut}>Sign out</button>
-          </div>
         </section>
       </main>
     )
@@ -1478,7 +1396,7 @@ function App() {
           </div>
           <div className="profile">
             <div className="avatar">{(profile?.email || 'U').slice(0, 1).toUpperCase()}</div>
-            <div className="profile-copy"><strong>{profile?.email || 'Signed in'}</strong><span>{profile?.role === 'admin' ? 'Admin' : 'Approved user'}</span></div>
+            <div className="profile-copy"><strong>{profile?.email || 'Signed in'}</strong><span>{isSuperAdmin ? 'Super admin' : 'Approved user'}</span></div>
           </div>
         </div>
       </aside>
@@ -1510,7 +1428,7 @@ function App() {
                 <span>Install</span>
               </button>
             )}
-            {profile?.role === 'admin' && (
+            {isSuperAdmin && (
               <button className="install-button" type="button" onClick={openAdmin} aria-label="Open admin portal" title="Admin portal">
                 <Icon name="admin" size={16} />
                 <span>Admin</span>
