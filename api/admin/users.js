@@ -29,7 +29,11 @@ export default async function handler(request, response) {
   try {
     const supabase = getAdminClient()
     const auth = await getAuthenticatedSession(request, supabase)
-    if (!auth) return response.status(401).json({ error: 'Sign in with the super admin account to manage users.' })
+    if (!auth) {
+      return response.status(401).json({
+        error: 'Your sign-in session could not be verified. Sign out and back in; if this persists, make sure server SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY belong to the same project as VITE_SUPABASE_URL.',
+      })
+    }
 
     const superAdmin = await requireSuperAdmin(supabase, auth.user.id)
     if (!superAdmin) return response.status(403).json({ error: 'Super admin access is required.' })

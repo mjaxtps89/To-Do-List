@@ -1017,7 +1017,7 @@ function App() {
   }, [isSuperAdmin])
 
   async function performAdminAction(action, userId, value) {
-    if (!supabase || !session?.access_token || adminActionUserId) return
+    if (!supabase || !session?.user?.id || adminActionUserId) return
 
     const target = adminUsers.find((user) => user.id === userId)
     if (!target) return
@@ -1027,10 +1027,14 @@ function App() {
     setAdminError('')
     setAdminNotice('')
     try {
+      const { data: { session: currentSession }, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
+      if (!currentSession?.access_token) throw new Error('Your session has expired. Sign in again.')
+
       const response = await fetch('/api/admin/users', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${currentSession.access_token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
