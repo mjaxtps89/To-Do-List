@@ -35,6 +35,7 @@ const tabs = [
   ['recurring', 'Recurring'], ['important', 'Important dates'], ['meetings', 'Meetings'],
   ['reminders', 'Reminders'], ['reports', 'Reports'], ['settings', 'Settings'],
 ]
+const primaryTabs = new Set(['overview', 'calendar', 'tasks'])
 const DEFAULT_SETTINGS = {
   first_day_of_week: 0,
   default_view: 'month',
@@ -1300,7 +1301,13 @@ function CalendarWorkspace({ userId }) {
         <div className="calendar-heading-actions"><button className="cancel-button" type="button" onClick={exportIcs}>Export ICS</button><button className="save-button" type="button" onClick={() => openNewEvent()}>New event</button></div>
       </div>
       <nav className="calendar-tabs" aria-label="Calendar sections">
-        {tabs.map(([id, label]) => <button key={id} type="button" className={activeTab === id ? 'is-active' : ''} onClick={() => setActiveTab(id)}>{label}</button>)}
+        {tabs.filter(([id]) => primaryTabs.has(id)).map(([id, label]) => <button key={id} type="button" className={activeTab === id ? 'is-active' : ''} onClick={() => setActiveTab(id)}>{label}</button>)}
+        <label className="calendar-more-tabs">More
+          <select aria-label="More calendar sections" value={primaryTabs.has(activeTab) ? '' : activeTab} onChange={(event) => event.target.value && setActiveTab(event.target.value)}>
+            <option value="">More options…</option>
+            {tabs.filter(([id]) => !primaryTabs.has(id)).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+          </select>
+        </label>
       </nav>
       {loading && <p className="tools-feedback">Loading your calendar…</p>}
       {error && <p className="storage-error" role="alert">{error}</p>}

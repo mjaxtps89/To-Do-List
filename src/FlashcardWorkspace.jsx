@@ -1874,6 +1874,7 @@ function FlashcardWorkspace({ userId }) {
     ['templates', 'Templates'],
     ['settings', 'Settings'],
   ]
+  const primaryNavigation = new Set(['dashboard', 'decks', 'review', 'statistics'])
 
   return (
     <div className={`flashcard-workspace theme-${settings.theme || 'system'}`}>
@@ -1886,15 +1887,24 @@ function FlashcardWorkspace({ userId }) {
       {!online && <div className="flash-offline-banner">You are offline. Cached cards are available; changes will sync when connection returns. Media uploads and permanent deletion need a connection.</div>}
       {syncConflicts.map((item) => <div className="flash-conflict-banner" key={`${item.table}-${item.row.id || item.row.user_id}`}><span>A cloud version of this {syncConflictName(item.table)} changed while you were offline.</span><button className="cancel-button" type="button" onClick={() => resolveSyncConflict(item, false)}>Use cloud</button><button className="save-button" type="button" onClick={() => resolveSyncConflict(item, true)}>Keep mine</button></div>)}
       <nav className="flash-navigation" aria-label="Flashcards navigation">
-        {navigation.map(([id, label]) => <button className={view === id ? 'is-active' : ''} type="button" key={id} onClick={() => viewAs(id)}>{label}</button>)}
+        {navigation.filter(([id]) => primaryNavigation.has(id)).map(([id, label]) => <button className={view === id ? 'is-active' : ''} type="button" key={id} onClick={() => viewAs(id)}>{label}</button>)}
+        <label className="flash-more-navigation">More
+          <select aria-label="More Flashcards pages" value={primaryNavigation.has(view) || view === 'study' ? '' : view} onChange={(event) => event.target.value && viewAs(event.target.value)}>
+            <option value="">More options…</option>
+            {navigation.filter(([id]) => !primaryNavigation.has(id)).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+          </select>
+        </label>
       </nav>
       {view !== 'study' && <div className="flash-main-toolbar">
         {view !== 'dashboard' && view !== 'settings' && view !== 'templates' && <label>Search<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search decks, questions, answers, and tags…" /></label>}
         {view !== 'dashboard' && view !== 'settings' && view !== 'templates' && <label>Study deck<select value={selectedDeckId || ''} onChange={(event) => setSelectedDeckId(event.target.value || null)}><option value="">All decks</option>{activeDecks.filter((deck) => !deck.archived_at).map((deck) => <option value={deck.id} key={deck.id}>{deck.name}</option>)}</select></label>}
         <button className="cancel-button" type="button" disabled={!activeCards.length || saving} onClick={() => startStudy(sessionMode, sessionFilter)}>Start session</button>
-        <label className="flash-toolbar-mode">Mode<select value={sessionMode} onChange={(event) => setSessionMode(event.target.value)}>{FLASHCARD_MODES.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></label>
-        <label className="flash-toolbar-mode">Queue<select value={sessionFilter} onChange={(event) => setSessionFilter(event.target.value)}><option value="all">All active</option><option value="due">Due</option><option value="new">New</option><option value="difficult">Difficult</option><option value="favorites">Favorites</option><option value="incorrect">Incorrect before</option></select></label>
-        <label className="flash-toolbar-count">Cards<input type="number" min="1" max="500" value={sessionCount} onChange={(event) => setSessionCount(event.target.value)} /></label>
+        <details className="flash-study-options">
+          <summary>Study options</summary>
+          <label className="flash-toolbar-mode">Mode<select value={sessionMode} onChange={(event) => setSessionMode(event.target.value)}>{FLASHCARD_MODES.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></label>
+          <label className="flash-toolbar-mode">Queue<select value={sessionFilter} onChange={(event) => setSessionFilter(event.target.value)}><option value="all">All active</option><option value="due">Due</option><option value="new">New</option><option value="difficult">Difficult</option><option value="favorites">Favorites</option><option value="incorrect">Incorrect before</option></select></label>
+          <label className="flash-toolbar-count">Cards<input type="number" min="1" max="500" value={sessionCount} onChange={(event) => setSessionCount(event.target.value)} /></label>
+        </details>
       </div>}
       {view === 'study' && studySession && <div className="flash-study-actions"><button className="cancel-button" type="button" onClick={pauseStudy}>Pause session</button><button className="delete-task" type="button" onClick={() => finishStudy()}>End session</button></div>}
       {loading && <div className="notepad-loading">Loading your decks and cards…</div>}

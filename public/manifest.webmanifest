@@ -11,8 +11,8 @@
   "dir": "ltr",
   "categories": ["productivity", "utilities"],
   "prefer_related_applications": false,
-  "background_color": "#f5f6f2",
-  "theme_color": "#6384b0",
+  "background_color": "#fff7fb",
+  "theme_color": "#b6547e",
   "shortcuts": [
     {
       "name": "Add a task",

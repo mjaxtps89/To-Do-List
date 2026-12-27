@@ -59,6 +59,11 @@ The installed PWA also exposes long-press shortcuts for **Add task** and
 
    `npm run dev` starts Vite with the frontend and local API routes. It does not require Vercel CLI login.
 
+The interface uses local shadcn/ui Button and Card components, Tailwind CSS,
+and Lucide icons. Vercel Analytics is mounted in the app entry point; enable Web
+Analytics in the Vercel project dashboard to collect production usage data.
+RSS, PWA installation, and Open Graph metadata are also supported.
+
 Personal systems sync through Supabase and are private to the signed-in account. Their row-level security policies only allow approved users to read or change their own records.
 
 ## Budget Tracker

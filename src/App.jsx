@@ -1,6 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  ArrowUpRight,
+  CalendarDays,
+  CircleCheck,
+  CircleDollarSign,
+  Clock3,
+  Download,
+  Eye,
+  EyeOff,
+  FileText,
+  Layers,
+  LayoutGrid,
+  LogOut,
+  Moon,
+  Pencil,
+  Plus,
+  Search,
+  Sparkles,
+  Sun,
+  Trash2,
+  UserRoundPlus,
+  Users,
+  X,
+} from 'lucide-react'
 import { supabase } from './lib/supabase'
 import { cancelNativeAlarm, isAndroidNativeApp, scheduleNativeAlarm } from './lib/nativeClockAlarm'
+import { Button } from './components/ui/button.jsx'
+import { Card } from './components/ui/card.jsx'
 import UserProfiles from './UserProfiles.jsx'
 import WorkspaceTools from './WorkspaceTools.jsx'
 import './App.css'
@@ -180,48 +206,37 @@ function getTaskLoadError(error) {
   return `Could not load tasks: ${error.message}${error.code ? ` (${error.code})` : ''}`
 }
 
-function Icon({ name, size = 18 }) {
-  const paths = {
-    all: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
-    today: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
-    upcoming: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
-    calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" /></>,
-    budget: <><circle cx="12" cy="12" r="9" /><path d="M16 8.5c-.7-.7-1.6-1-3-1-1.7 0-3 .8-3 2s1.3 2 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.3-.3-3-1M13 6v12" /></>,
-    note: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M8 13h8M8 17h8" /></>,
-    cards: <><rect x="4" y="4" width="14" height="16" rx="2" /><path d="M8 8h6M8 12h6M8 16h3M8 2h12a2 2 0 0 1 2 2v14" /></>,
-    eye: <><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z" /><circle cx="12" cy="12" r="2.5" /></>,
-    eyeOff: <><path d="m3 3 18 18M10.6 6.2A10.7 10.7 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3.1 3.6M6.2 6.2C3.5 8 2 12 2 12s3.6 6 10 6c1 0 1.9-.2 2.8-.5" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
-    completed: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
-    people: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
-    search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
-    plus: <path d="M12 5v14M5 12h14" />,
-    close: <path d="m18 6-12 12M6 6l12 12" />,
-    edit: <><path d="m15 5 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Z" /></>,
-    install: <><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></>,
-    admin: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 8v6m-3-3h6" /></>,
-    logout: <><path d="M10 17l5-5-5-5" /><path d="M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></>,
-    trash: <><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6" /><path d="M10 11v5m4-5v5" /></>,
-    moon: <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z" />,
-    sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></>,
-    sparkle: <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z" /><path d="m19 14 1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14Z" /></>,
-    arrow: <><path d="M7 17 17 7M7 7h10v10" /></>,
-  }
+const icons = {
+  all: LayoutGrid,
+  today: Clock3,
+  upcoming: CalendarDays,
+  calendar: CalendarDays,
+  budget: CircleDollarSign,
+  note: FileText,
+  cards: Layers,
+  eye: Eye,
+  eyeOff: EyeOff,
+  completed: CircleCheck,
+  people: Users,
+  search: Search,
+  plus: Plus,
+  close: X,
+  edit: Pencil,
+  install: Download,
+  admin: UserRoundPlus,
+  logout: LogOut,
+  trash: Trash2,
+  moon: Moon,
+  sun: Sun,
+  sparkle: Sparkles,
+  arrow: ArrowUpRight,
+}
 
-  return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {paths[name]}
-    </svg>
-  )
+function Icon({ name, size = 18 }) {
+  const IconComponent = icons[name]
+  if (!IconComponent) throw new RangeError(`Unknown icon: ${name}`)
+
+  return <IconComponent aria-hidden="true" size={size} strokeWidth={1.8} />
 }
 
 function GirlLogo() {
@@ -341,7 +356,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     const themeColor = document.querySelector('meta[name="theme-color"]')
-    if (themeColor) themeColor.content = theme === 'red' ? '#914e3b' : '#17664f'
+    if (themeColor) themeColor.content = theme === 'red' ? '#b96250' : '#b6547e'
 
     try {
       localStorage.setItem('stellas-todo-theme', theme)
@@ -1331,11 +1346,11 @@ function App() {
           <span>Stella's To-Do-Lists</span>
         </a>
 
-        <button className="sidebar-add" type="button" onClick={startAddingTask}>
+        <Button className="sidebar-add" type="button" onClick={startAddingTask}>
           <Icon name="plus" size={17} />
           <span>New task</span>
           <kbd>N</kbd>
-        </button>
+        </Button>
 
         <div className="sidebar-label">WORKSPACE</div>
         <nav className="main-nav" aria-label="Workspace navigation">
@@ -1372,21 +1387,23 @@ function App() {
           })}
         </div>
 
-        <div className="sidebar-label systems-label">MY SYSTEMS</div>
-        <nav className="system-nav" aria-label="Personal systems">
-          {workspaceSystems.map(({ id, label, icon }) => (
-            <button
-              className={`nav-item ${activeSystem === id ? 'is-active' : ''}`}
-              key={id}
-              type="button"
-              onClick={() => selectSystem(id)}
-              aria-current={activeSystem === id ? 'page' : undefined}
-            >
-              <Icon name={icon} size={18} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </nav>
+        <details className="systems-disclosure">
+          <summary className="sidebar-label systems-label">Personal tools</summary>
+          <nav className="system-nav" aria-label="Personal tools">
+            {workspaceSystems.map(({ id, label, icon }) => (
+              <button
+                className={`nav-item ${activeSystem === id ? 'is-active' : ''}`}
+                key={id}
+                type="button"
+                onClick={() => selectSystem(id)}
+                aria-current={activeSystem === id ? 'page' : undefined}
+              >
+                <Icon name={icon} size={18} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        </details>
 
         <div className="sidebar-bottom">
           <div className="progress-card">
@@ -1414,11 +1431,11 @@ function App() {
               className="theme-toggle"
               type="button"
               onClick={() => setTheme((current) => current === 'blue' ? 'red' : 'blue')}
-              aria-label={`Switch to ${theme === 'blue' ? 'clay' : 'forest'} theme`}
-              title={`Switch to ${theme === 'blue' ? 'clay' : 'forest'} theme`}
+              aria-label={`Switch to ${theme === 'blue' ? 'peach' : 'sakura'} theme`}
+              title={`Switch to ${theme === 'blue' ? 'peach' : 'sakura'} theme`}
             >
-              <span className={`theme-swatch ${theme === 'red' ? 'is-clay' : ''}`} aria-hidden="true" />
-              <span>{theme === 'blue' ? 'Forest' : 'Clay'}</span>
+              <span className={`theme-swatch ${theme === 'red' ? 'is-peach' : ''}`} aria-hidden="true" />
+              <span>{theme === 'blue' ? 'Sakura' : 'Peach'}</span>
             </button>
             {!isInstalled && (
               <button
@@ -1463,25 +1480,25 @@ function App() {
                       'Keep your plans clear and your day in focus.'}
               </p>
             </div>
-            <button className="primary-button" type="button" onClick={startAddingTask}>
+            <Button className="primary-button" type="button" onClick={startAddingTask}>
               <Icon name="plus" size={17} />
               Add a task
-            </button>
+            </Button>
           </div>
 
           <div className="summary-row">
-            <div className="summary-card">
+            <Card className="summary-card">
               <span className="summary-icon summary-icon-purple"><Icon name="all" size={17} /></span>
               <span className="summary-copy"><span>To do</span><strong>{counts.all}</strong></span>
-            </div>
-            <div className="summary-card">
+            </Card>
+            <Card className="summary-card">
               <span className="summary-icon summary-icon-green"><Icon name="completed" size={17} /></span>
               <span className="summary-copy"><span>Completed</span><strong>{counts.completed}</strong></span>
-            </div>
-            <div className="summary-card summary-progress-card">
+            </Card>
+            <Card className="summary-card summary-progress-card">
               <span className="summary-copy"><span>Overall progress</span><strong>{progress}<small>%</small></strong></span>
               <div className="summary-progress"><span style={{ width: `${progress}%` }} /></div>
-            </div>
+            </Card>
           </div>
 
           <section className="task-panel" aria-label="Tasks">
@@ -1537,7 +1554,7 @@ function App() {
                   <button className="alarm-test-button" type="button" onClick={testReminderSound}>Test sound</button>
                   <div className="form-actions">
                     <button className="cancel-button" type="button" onClick={closeTaskForm} disabled={isSavingTasks}>Cancel</button>
-                    <button className="save-button" type="submit" disabled={!(isEditingTask ? newTask.title.trim() : newTaskCount) || isSavingTasks}>{isSavingTasks ? (isEditingTask ? 'Saving…' : 'Creating…') : isEditingTask ? 'Save changes' : `Create ${newTaskCount} ${newTaskCount === 1 ? 'task' : 'tasks'}`} <Icon name="arrow" size={14} /></button>
+                    <Button className="save-button" type="submit" disabled={!(isEditingTask ? newTask.title.trim() : newTaskCount) || isSavingTasks}>{isSavingTasks ? (isEditingTask ? 'Saving…' : 'Creating…') : isEditingTask ? 'Save changes' : `Create ${newTaskCount} ${newTaskCount === 1 ? 'task' : 'tasks'}`} <Icon name="arrow" size={14} /></Button>
                   </div>
                 </div>
               </form>

@@ -210,8 +210,6 @@ function WorkspaceTools({ system, userId }) {
   const monthStart = `${monthKey}-01`
   const currencyRecords = records.filter((entry) => (entry.currency || 'USD') === dashboardCurrency)
   const monthRecords = currencyRecords.filter((entry) => entry.spent_on?.startsWith(monthKey))
-  const totalIncome = currencyRecords.filter((entry) => entry.kind === 'income').reduce((sum, entry) => sum + Number(entry.amount), 0)
-  const totalExpenses = currencyRecords.filter((entry) => entry.kind === 'expense').reduce((sum, entry) => sum + Number(entry.amount), 0)
   const today = localDateString(new Date())
   const dateRange = (period) => {
     const now = new Date()
@@ -312,13 +310,6 @@ function WorkspaceTools({ system, userId }) {
     ...savingsGoals.map((goal) => goal.currency || 'USD'),
     ...recurringRules.map((rule) => rule.currency || 'USD'),
   ])]
-  const totalSavings = savingsGoals
-    .filter((goal) => (goal.currency || 'USD') === dashboardCurrency)
-    .reduce((sum, goal) => sum + Number(goal.saved_amount), 0)
-  const remainingCategoryBudget = categorySpending.length
-    ? categorySpending.reduce((sum, limit) => sum + Number(limit.amount) - limit.spent, 0)
-    : null
-
   function changeForm(event) {
     const { name, value } = event.target
     setForm((current) => ({ ...current, [name]: value }))
@@ -643,14 +634,13 @@ function WorkspaceTools({ system, userId }) {
             <button className="text-button" type="button" onClick={() => { setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); setTransactionPage(1) }}>This month</button>
           </div>
           <div className="tools-summary-row budget-summary-row">
-            <article className="tools-summary"><span>Net recorded balance</span><strong>{currency(totalIncome - totalExpenses, dashboardCurrency)}</strong></article>
-            <article className="tools-summary"><span>Income in period</span><strong>{currency(dashboardIncome, dashboardCurrency)}</strong></article>
-            <article className="tools-summary"><span>Expenses in period</span><strong>{currency(dashboardExpenses, dashboardCurrency)}</strong></article>
-            <article className="tools-summary"><span>Net in period</span><strong>{currency(dashboardIncome - dashboardExpenses, dashboardCurrency)}</strong></article>
-            <article className="tools-summary"><span>Savings goals</span><strong>{currency(totalSavings, dashboardCurrency)}</strong></article>
-            <article className="tools-summary"><span>Remaining category budgets</span><strong>{remainingCategoryBudget == null ? '—' : currency(remainingCategoryBudget, dashboardCurrency)}</strong></article>
+            <article className="tools-summary"><span>Income</span><strong>{currency(dashboardIncome, dashboardCurrency)}</strong></article>
+            <article className="tools-summary"><span>Expenses</span><strong>{currency(dashboardExpenses, dashboardCurrency)}</strong></article>
+            <article className="tools-summary"><span>Net for period</span><strong>{currency(dashboardIncome - dashboardExpenses, dashboardCurrency)}</strong></article>
           </div>
           <p className="budget-footnote">Dashboard totals are separated by currency. Historical USD entries are shown as USD and are not converted.</p>
+          <details className="budget-more-tools">
+            <summary>Income and expense comparison</summary>
           <section className="tools-panel">
             <h2>Income vs. expenses</h2>
             {[
@@ -672,6 +662,7 @@ function WorkspaceTools({ system, userId }) {
               </div>
             ))}
           </section>
+          </details>
           <section className="tools-panel">
             <h2>{budgetEditingId ? 'Edit transaction' : 'Add a transaction'}</h2>
             <form className="tools-form" onSubmit={(event) => saveRecord(event, {
@@ -690,13 +681,18 @@ function WorkspaceTools({ system, userId }) {
               <label>Type<select name="kind" value={form.kind || 'expense'} onChange={(event) => setForm((current) => ({ ...current, kind: event.target.value, category: '', subcategory: '' }))}><option value="expense">Expense</option><option value="income">Income</option></select></label>
               <label>Amount ({form.currency || PRIMARY_CURRENCY})<input name="amount" type="number" min="0.01" step="0.01" required value={form.amount || ''} onChange={changeForm} placeholder="0.00" /></label>
               <label>Category<select name="category" required value={form.category || ''} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value, subcategory: '' }))}><option value="">Choose category</option>{form.category && !transactionCategories.some((category) => category.name === form.category) && <option value={form.category}>{form.category} · disabled</option>}{transactionCategories.map((category) => <option key={category.id} value={category.name}>{category.icon ? `${category.icon} ` : ''}{category.name}</option>)}</select></label>
+              <details className="budget-optional-fields tools-form-wide">
+                <summary>Optional transaction details</summary>
+                <div className="budget-optional-grid">
               <label>Subcategory<select name="subcategory" value={form.subcategory || ''} disabled={!transactionSubcategories.length} onChange={changeForm}><option value="">No subcategory</option>{form.subcategory && !transactionSubcategories.some((category) => category.name === form.subcategory) && <option value={form.subcategory}>{form.subcategory} · disabled</option>}{transactionSubcategories.map((category) => <option key={category.id} value={category.name}>{category.icon ? `${category.icon} ` : ''}{category.name}</option>)}</select></label>
-              <label>Date<input name="spent_on" type="date" required value={form.spent_on || localDateString(new Date())} onChange={changeForm} /></label>
-              <label>Title<input name="title" required value={form.title || ''} onChange={changeForm} placeholder="e.g. Weekly groceries" /></label>
               {form.kind === 'income' && <label>Income source<input name="source" value={form.source || ''} onChange={changeForm} placeholder="e.g. Acme salary" /></label>}
               <label>Payment method<select name="payment_method" value={form.payment_method || ''} onChange={changeForm}><option value="">Not specified</option>{['Cash', 'Debit Card', 'Credit Card', 'Bank Transfer', 'Mobile Wallet', 'QR Payment', 'Other'].map((method) => <option key={method}>{method}</option>)}</select></label>
               <label>Description<input name="description" value={form.description || ''} onChange={changeForm} placeholder="Optional details" /></label>
               <label>Tags<input name="tags" value={form.tags || ''} onChange={changeForm} placeholder="Separate with commas" /></label>
+                </div>
+              </details>
+              <label>Date<input name="spent_on" type="date" required value={form.spent_on || localDateString(new Date())} onChange={changeForm} /></label>
+              <label>Title<input name="title" required value={form.title || ''} onChange={changeForm} placeholder="e.g. Weekly groceries" /></label>
               <div className="tools-form-wide tools-form-actions">
                 {budgetEditingId && <button className="cancel-button" type="button" onClick={() => { setBudgetEditingId(null); setForm({}) }}>Cancel</button>}
                 <button className="save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : budgetEditingId ? 'Save changes' : 'Add transaction'}</button>
@@ -708,7 +704,9 @@ function WorkspaceTools({ system, userId }) {
               <h2>Transactions <span className="task-total">{filteredBudgetRecords.length}</span></h2>
               <label className="budget-search">Search<input type="search" value={budgetSearch} onChange={(event) => { setBudgetSearch(event.target.value); setTransactionPage(1) }} placeholder="Category, note, date…" /></label>
             </div>
-            <div className="budget-transaction-filters">
+            <details className="budget-filter-details">
+              <summary>Filter and sort</summary>
+              <div className="budget-transaction-filters">
               <label>Type<select value={transactionType} onChange={(event) => { setTransactionType(event.target.value); setTransactionPage(1) }}><option value="all">All types</option><option value="income">Income</option><option value="expense">Expenses</option></select></label>
               <label>Category<select value={transactionCategory} onChange={(event) => { setTransactionCategory(event.target.value); setTransactionPage(1) }}><option value="all">All categories</option>{existingTransactionCategories.map((item) => {
                 const value = `${item.category}|${item.subcategory}`
@@ -716,7 +714,8 @@ function WorkspaceTools({ system, userId }) {
               })}</select></label>
               <label>Payment method<select value={transactionPaymentMethod} onChange={(event) => { setTransactionPaymentMethod(event.target.value); setTransactionPage(1) }}><option value="all">All methods</option>{existingPaymentMethods.map((method) => <option key={method} value={method}>{method}</option>)}</select></label>
               <label>Sort<select value={transactionSort} onChange={(event) => { setTransactionSort(event.target.value); setTransactionPage(1) }}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="highest">Highest amount</option><option value="lowest">Lowest amount</option><option value="category">Category</option></select></label>
-            </div>
+              </div>
+            </details>
             {visibleBudgetRecords.length > 0 ? <div className="tools-list">{visibleBudgetRecords.map((record) => (
               <article className="tools-list-row" key={record.id}>
                 <div><strong>{record.title || record.description || record.category}</strong><span>{record.kind === 'income' ? 'Income' : 'Expense'} · {record.category}{record.subcategory && ` / ${record.subcategory}`} · {new Date(`${record.spent_on}T00:00:00`).toLocaleDateString()}{record.source && ` · ${record.source}`}{record.payment_method && ` · ${record.payment_method}`}</span></div>
@@ -731,6 +730,8 @@ function WorkspaceTools({ system, userId }) {
               <button className="cancel-button" type="button" disabled={transactionPage === transactionPageCount} onClick={() => setTransactionPage((page) => page + 1)}>Next</button>
             </div>}
           </section>
+          <details className="budget-more-tools">
+            <summary>Plans, reports, and categories</summary>
           <section className="tools-panel">
             <div className="budget-section-heading"><h2>Spending report</h2>
               <label className="budget-report-select">Period<select value={reportPeriod} onChange={(event) => setReportPeriod(event.target.value)}><option value="day">Today</option><option value="week">This week</option><option value="month">Selected month</option><option value="year">Selected year</option><option value="custom">Custom range</option></select></label>
@@ -846,6 +847,7 @@ function WorkspaceTools({ system, userId }) {
             ))}</div>}
             <p className="budget-footnote">Due recurring transactions are added automatically when you open this tracker.</p>
           </section>
+          </details>
         </>
       )}
 

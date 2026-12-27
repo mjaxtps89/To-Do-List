@@ -1364,6 +1364,17 @@ function NotepadWorkspace({ userId }) {
     })
   }
 
+  function renderViewButton([id, label]) {
+    const count = id === 'all' ? stats.total
+      : id === 'archive' ? stats.archived
+        : id === 'trash' ? stats.trash
+          : id === 'pinned' ? notes.filter((note) => note.is_pinned && !note.archived_at && !note.deleted_at).length
+            : id === 'favorites' ? notes.filter((note) => note.is_favorite && !note.archived_at && !note.deleted_at).length
+              : id === 'attachments' ? new Set(attachments.filter((item) => !notes.find((note) => note.id === item.note_id)?.deleted_at).map((item) => item.note_id)).size
+                : undefined
+    return <button className={`notepad-side-item ${activeView === id && !activeFolder && !activeTag && !activeCategory ? 'is-active' : ''}`} type="button" key={id} onClick={() => chooseView(id)}><span>{label}</span>{count != null && <small>{count}</small>}</button>
+  }
+
   return (
     <div className={`workspace-tools notepad-workspace ${focusMode ? 'is-focus-mode' : ''} ${settings.editor_width === 'wide' ? 'is-wide-editor' : ''}`}>
       {!focusMode && (
@@ -1404,19 +1415,15 @@ function NotepadWorkspace({ userId }) {
           <aside className="notepad-sidebar" aria-label="Notepad navigation">
             <div className="notepad-side-section">
               <div className="notepad-side-title">LIBRARY</div>
-              {viewItems.map(([id, label]) => {
-                const count = id === 'all' ? stats.total
-                  : id === 'archive' ? stats.archived
-                    : id === 'trash' ? stats.trash
-                      : id === 'pinned' ? notes.filter((note) => note.is_pinned && !note.archived_at && !note.deleted_at).length
-                        : id === 'favorites' ? notes.filter((note) => note.is_favorite && !note.archived_at && !note.deleted_at).length
-                          : id === 'attachments' ? new Set(attachments.filter((item) => !notes.find((note) => note.id === item.note_id)?.deleted_at).map((item) => item.note_id)).size
-                          : undefined
-                return <button className={`notepad-side-item ${activeView === id && !activeFolder && !activeTag && !activeCategory ? 'is-active' : ''}`} type="button" key={id} onClick={() => chooseView(id)}><span>{label}</span>{count != null && <small>{count}</small>}</button>
-              })}
+              {viewItems.filter(([id]) => ['all', 'recent', 'pinned'].includes(id)).map(renderViewButton)}
+              <details className="notepad-side-more">
+                <summary>More views</summary>
+                {viewItems.filter(([id]) => !['all', 'recent', 'pinned'].includes(id)).map(renderViewButton)}
+              </details>
             </div>
-            <div className="notepad-side-section">
-              <div className="notepad-side-title">FOLDERS<button type="button" onClick={() => setShowFolderForm((shown) => !shown)} aria-label="Add folder">＋</button></div>
+            <details className="notepad-side-section notepad-side-disclosure">
+              <summary>Folders <small>{folderTree.length}</small></summary>
+              <button className="notepad-add-side-item" type="button" onClick={() => setShowFolderForm((shown) => !shown)}>Add folder</button>
               {showFolderForm && <form className="notepad-mini-form" onSubmit={createFolder}>
                 <input value={folderDraft.name} onChange={(event) => setFolderDraft((current) => ({ ...current, name: event.target.value }))} placeholder="Folder name" aria-label="Folder name" maxLength={80} required />
                 <select value={folderDraft.parent_id} onChange={(event) => setFolderDraft((current) => ({ ...current, parent_id: event.target.value }))} aria-label="Parent folder"><option value="">Top-level</option>{folderTree.map((folder) => <option value={folder.id} key={folder.id}>{'　'.repeat(folder.depth)}{folder.name}</option>)}</select>
@@ -1426,9 +1433,10 @@ function NotepadWorkspace({ userId }) {
                 <button type="button" onClick={() => { setActiveFolder(folder.id); setActiveTag(null); setActiveCategory(null); setActiveView('all') }} style={{ paddingLeft: `${10 + folder.depth * 12}px` }}><span style={{ color: folder.color }}>▰</span>{folder.name}<small>{notes.filter((note) => note.folder_id === folder.id && !note.deleted_at && !note.archived_at).length}</small></button>
                 <button type="button" onClick={() => removeFolder(folder)} aria-label={`Delete ${folder.name} folder`}>×</button>
               </div>)}
-            </div>
-            <div className="notepad-side-section">
-              <div className="notepad-side-title">TAGS<button type="button" onClick={() => setShowTagForm((shown) => !shown)} aria-label="Add tag">＋</button></div>
+            </details>
+            <details className="notepad-side-section notepad-side-disclosure">
+              <summary>Tags <small>{tags.length}</small></summary>
+              <button className="notepad-add-side-item" type="button" onClick={() => setShowTagForm((shown) => !shown)}>Add tag</button>
               {showTagForm && <form className="notepad-mini-form notepad-tag-form" onSubmit={createTag}>
                 <input value={tagDraft.name} onChange={(event) => setTagDraft((current) => ({ ...current, name: event.target.value }))} placeholder="Tag name" aria-label="Tag name" maxLength={40} required />
                 <input type="color" value={tagDraft.color} onChange={(event) => setTagDraft((current) => ({ ...current, color: event.target.value }))} aria-label="Tag color" />
@@ -1440,17 +1448,17 @@ function NotepadWorkspace({ userId }) {
                 <button type="button" onClick={() => deleteTag(tag)} aria-label={`Delete ${tag.name} tag`}>×</button>
               </div>)}
               {!tags.length && <p className="notepad-side-empty">Your tags will appear here.</p>}
-            </div>
-            <div className="notepad-side-section">
-              <div className="notepad-side-title">CATEGORIES</div>
+            </details>
+            <details className="notepad-side-section notepad-side-disclosure">
+              <summary>Categories</summary>
               {[...new Set(notes.filter((note) => !note.deleted_at && !note.archived_at).map((note) => note.category).filter(Boolean))].sort().map((category) => <button className={`notepad-side-item ${activeCategory === category ? 'is-active' : ''}`} type="button" key={category} onClick={() => { setActiveCategory(category); setActiveFolder(null); setActiveTag(null); setActiveView('all') }}><span>{category}</span><small>{notes.filter((note) => note.category === category && !note.deleted_at && !note.archived_at).length}</small></button>)}
-            </div>
-            <div className="notepad-side-section notepad-settings">
-              <div className="notepad-side-title">PREFERENCES</div>
+            </details>
+            <details className="notepad-side-section notepad-side-disclosure notepad-settings">
+              <summary>Preferences</summary>
               <label>Editor width<select value={settings.editor_width || 'comfortable'} onChange={(event) => saveSettings({ editor_width: event.target.value })}><option value="comfortable">Comfortable</option><option value="wide">Wide</option></select></label>
               <label>Default view<select value={settings.default_view || 'grid'} onChange={(event) => { setDisplay(event.target.value); saveSettings({ default_view: event.target.value }) }}><option value="grid">Grid</option><option value="list">List</option></select></label>
               <p>{online ? '● Online · syncing enabled' : '○ Offline · edits are saved locally'}</p>
-            </div>
+            </details>
           </aside>
 
           <section className="notepad-note-browser" aria-label="Notes">
